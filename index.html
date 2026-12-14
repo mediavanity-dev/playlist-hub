@@ -152,6 +152,8 @@ ol.list{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
 .bctl select{width:auto;background:#1f1f1f;border-color:#555;color:#f1f1f1}
 .bctl select option{background:#1f1f1f;color:#f1f1f1}
 .bctl button{border-color:#f1f1f1}
+.bctl .addall{background:var(--lime);border-color:var(--lime);color:#141414}
+.howto{background:#262626;border-left:4px solid var(--lime);border-radius:10px;padding:12px 14px;margin:0 0 16px;font-size:15px;color:#e6e6e6;max-width:70ch}
 .prog{height:12px;background:#2c2c2c;border-radius:99px;overflow:hidden;margin:6px 0 4px}
 .prog i{display:block;height:100%;background:var(--lime);width:0;transition:width .3s}
 .blist{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:10px}
@@ -166,18 +168,21 @@ ol.list{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
 <section class="build" id="buildSec" hidden>
   <div class="w">
     <h2>Build it in your app</h2>
-    <p>Pick the app you'll make the playlist in. Each button opens that song there (or a search for it), so you can add it, then tick it off. Your ticks are saved only on this device.</p>
+    <p>Pick your app. <b style="color:#fff">Add all</b> copies the list and opens TuneMyMusic, which builds the whole playlist for you. To go song by song instead, each button opens the song in your app; add it there, then tick it off. Ticks are saved only on this device.</p>
     <div class="bctl">
       <label for="app" style="font-weight:700">My app</label>
       <select id="app"></select>
+      <a class="btn addall" id="addAll" href="https://www.tunemymusic.com/transfer" target="_blank" rel="noopener">Add all to my app</a>
+      <button type="button" id="tickAll">Select all</button>
       <button type="button" id="copyTxt">Copy as text</button>
       <button type="button" id="copyCsv">Copy as CSV</button>
     </div>
+    <div class="howto hide" id="howto"><b>Your list is copied.</b> On TuneMyMusic, choose <b>Free text</b> as the source and paste it in. Then pick <b id="howApp"></b> as the destination and it builds the whole playlist. The free plan has a song limit per transfer.</div>
     <div class="prog"><i id="progBar"></i></div>
     <div id="progTx" style="font-size:14px;color:#bdbdbd"></div>
     <textarea id="copyBox" class="hide" readonly aria-label="Text to copy"></textarea>
     <ul class="blist" id="blist"></ul>
-    <p style="margin-top:22px;font-size:14px">Tip: playlist-transfer tools like Soundiiz or TuneMyMusic can import the CSV or text list and build the whole playlist in one go.</p>
+    <p style="margin-top:22px;font-size:14px">Soundiiz works the same way as TuneMyMusic if you prefer it: paste the text list or import the CSV.</p>
   </div>
 </section>
 
@@ -468,6 +473,7 @@ function renderBuild(){
   const done=songs.filter(s=>t[s.id]).length;
   $('#progBar').style.width=(songs.length?done/songs.length*100:0)+'%';
   $('#progTx').textContent=done+' of '+songs.length+' added in '+SVC[app].n;
+  $('#tickAll').textContent=songs.length&&done===songs.length?'Clear all':'Select all';
   $('#blist').innerHTML=songs.map(s=>{const[h,l]=linkFor(s,app);return '<li class="'+(t[s.id]?'done':'')+'" data-id="'+esc(s.id)+'"><input type="checkbox" aria-label="Added '+esc(s.title)+'"'+(t[s.id]?' checked':'')+'><div class="tx">'+esc(s.title)+'<span>'+esc(s.artist||'Unknown artist')+'</span></div><a href="'+esc(h)+'" target="_blank" rel="noopener">'+l+'</a></li>'}).join('');
 }
 $('#blist').addEventListener('change',e=>{const li=e.target.closest('li');if(!li)return;const t=ticks();if(e.target.checked)t[li.dataset.id]=1;else delete t[li.dataset.id];LS.set('pl.ticks.'+cur.id,t);renderBuild()});
@@ -477,6 +483,15 @@ async function copy(text,label){
   try{await navigator.clipboard.writeText(text);box.classList.add('hide');toast(label+' copied')}
   catch(e){box.value=text;box.classList.remove('hide');box.focus();box.select();toast('Select all and copy from the box')}
 }
+$('#tickAll').addEventListener('click',()=>{
+  if(!cur||!songs.length)return;const t=ticks(),all=songs.every(s=>t[s.id]);
+  const n={};if(!all)songs.forEach(s=>n[s.id]=1);LS.set('pl.ticks.'+cur.id,n);renderBuild();
+});
+$('#addAll').addEventListener('click',()=>{
+  const text=songs.map(s=>(s.artist?s.artist+' - ':'')+s.title).join('\n');
+  $('#howApp').textContent=SVC[$('#app').value].n;$('#howto').classList.remove('hide');
+  try{navigator.clipboard.writeText(text).catch(()=>{const b=$('#copyBox');b.value=text;b.classList.remove('hide')})}catch(e){const b=$('#copyBox');b.value=text;b.classList.remove('hide')}
+});
 $('#copyTxt').addEventListener('click',()=>copy(songs.map(s=>(s.artist?s.artist+' - ':'')+s.title).join('\n'),'List'));
 $('#copyCsv').addEventListener('click',()=>copy(['Title,Artist,Added by,Link',...songs.map(s=>[s.title,s.artist,s.addedBy,s.url].map(q).join(','))].join('\n'),'CSV'));
 
