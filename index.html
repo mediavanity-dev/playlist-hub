@@ -262,15 +262,26 @@ function parse(raw){
 }
 
 async function getJSON(u){const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);try{const res=await fetch(u,{signal:c.signal});if(!res.ok)throw new Error(res.status);return await res.json()}finally{clearTimeout(t)}}
+function jsonp(u){return new Promise((res,rej)=>{
+  const cb='jp'+Math.random().toString(36).slice(2),sc=document.createElement('script');
+  const done=()=>{clearTimeout(t);try{delete window[cb]}catch(e){}sc.remove()};
+  const t=setTimeout(()=>{done();rej(new Error('timeout'))},7000);
+  window[cb]=d=>{done();res(d)};sc.onerror=()=>{done();rej(new Error('load'))};
+  sc.src=u+(u.includes('?')?'&':'?')+'callback='+cb;document.head.appendChild(sc)})}
+const getAny=(u,jp)=>getJSON(u).catch(()=>jsonp(jp||u));
 async function artistsFor(title){
-  try{
-    const j=await getJSON('https://itunes.apple.com/search?media=music&entity=song&limit=25&term='+enc(title));
-    const n=s=>(s||'').toLowerCase().replace(/\(.*?\)|\[.*?\]|\s-\s.*$/g,'').replace(/[^a-z0-9]/g,'');
-    const want=n(title),seen=new Set(),out=[];
-    for(const t of j.results||[]){if(n(t.trackName)!==want||!t.artistName)continue;const k=t.artistName.toLowerCase();if(!seen.has(k)){seen.add(k);out.push(t.artistName)}if(out.length>=5)break}
-    return out;
-  }catch(e){return[]}
+  const n=s=>(s||'').toLowerCase().replace(/\(.*?\)|\[.*?\]|\s-\s.*$/g,'').replace(/[^a-z0-9]/g,'');
+  const want=n(title),seen=new Set(),out=[];
+  const add=(t,a)=>{if(n(t)!==want||!a)return;const k=a.toLowerCase();if(!seen.has(k)&&out.length<5){seen.add(k);out.push(a)}};
+  const [it,dz]=await Promise.allSettled([
+    getAny('https://itunes.apple.com/search?media=music&entity=song&limit=25&term='+enc(title)),
+    jsonp('https://api.deezer.com/search?output=jsonp&limit=25&q='+enc(title))]);
+  if(it.status==='fulfilled')for(const t of it.value.results||[])add(t.trackName,t.artistName);
+  if(dz.status==='fulfilled')for(const t of dz.value.data||[])add(t.title,t.artist&&t.artist.name);
+  lastDiag='apple '+it.status+', deezer '+dz.status;
+  return out;
 }
+let lastDiag='';
 async function lookup(r){
   const key=LS.get('pl.odesli','');
   if(key&&r.url){try{
@@ -280,10 +291,10 @@ async function lookup(r){
     return{title:e.title,artist:e.artistName,links};
   }catch(e){}}
   try{
-    if(r.service==='apple'&&r.id){const t=(await getJSON('https://itunes.apple.com/lookup?id='+enc(r.id))).results?.[0];if(t)return{title:t.trackName||t.collectionName,artist:t.artistName}}
+    if(r.service==='apple'&&r.id){const t=(await getAny('https://itunes.apple.com/lookup?id='+enc(r.id))).results?.[0];if(t)return{title:t.trackName||t.collectionName,artist:t.artistName}}
     if(r.service==='spotify'&&r.url){const j=await getJSON('https://open.spotify.com/oembed?url='+enc(r.url));if(j.title)return{title:j.title}}
     if(r.service==='youtube'&&r.url){const j=await getJSON('https://www.youtube.com/oembed?format=json&url='+enc(r.url));if(j.title){const topic=/ - Topic$/.test(j.author_name||'');let a=(j.author_name||'').replace(/ - Topic$/,''),t=j.title,x;if(!topic&&(x=t.match(/^(.+?)\s+[-–]\s+(.+)$/))){a=x[1];t=x[2]}return{title:t,artist:a}}}
-    if(r.service==='deezer'&&r.id){const j=await getJSON('https://api.deezer.com/track/'+enc(r.id));if(j.title)return{title:j.title,artist:j.artist?.name}}
+    if(r.service==='deezer'&&r.id){const j=await jsonp('https://api.deezer.com/track/'+enc(r.id)+'?output=jsonp');if(j.title)return{title:j.title,artist:j.artist?.name}}
   }catch(e){}
   return null;
 }
@@ -397,12 +408,12 @@ async function handlePaste(){
   if(!(draft.title&&draft.artist)&&draft.url){
     const mine=draft;const got=await lookup(draft);if(draft!==mine)return;
     if(got){if(!$('#fTitle').value&&got.title)$('#fTitle').value=got.title;if(!$('#fArtist').value&&got.artist)$('#fArtist').value=got.artist;if(got.links)draft.links=got.links}
-    $('#status').textContent=$('#fTitle').value&&$('#fArtist').value?'Got it. Check the details and add.':'Type the '+(!$('#fTitle').value?'song':'artist')+' to finish. This link only holds an ID.';
+    $('#status').textContent=$('#fTitle').value&&$('#fArtist').value?'Got it. Check the details and add.':!$('#fTitle').value?'Type the song and artist. The '+(SVC[draft.service]||SVC.other).n+' lookup didn\'t answer.':'Type the artist to finish.';
     if($('#fTitle').value&&!$('#fArtist').value){
       $('#status').textContent='Found the song. Looking for the artist…';
       const opts=await artistsFor($('#fTitle').value);if(draft!==mine)return;
       $('#picks').innerHTML=opts.map(a=>'<button type="button" data-a="'+esc(a)+'">'+esc(a)+'</button>').join('');
-      $('#status').textContent=opts.length?'Spotify links only share the song name. Tap the artist, or type it:':'Type the artist to finish. Spotify links only share the song name.';
+      $('#status').textContent=opts.length?'Spotify links only share the song name. Tap the artist, or type it:':'Type the artist to finish. No match found for that title ('+lastDiag+').';
     }
   }
   ($('#fTitle').value?($('#fArtist').value?$('#saveBtn'):$('#fArtist')):$('#fTitle')).focus();
