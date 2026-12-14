@@ -28,15 +28,16 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
 <body>
 
 <style>
-.band{background:var(--band);color:var(--bandink);padding:28px 0 36px;position:relative;overflow:hidden}
-.band .w{position:relative;z-index:1}
-.rec{position:absolute;right:-90px;top:-60px;width:360px;height:360px;opacity:.95;z-index:0}
+.band{background:var(--band);color:var(--bandink);padding:28px 0 36px;color-scheme:light}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:clamp(14px,3vw,32px);align-items:center}
+.rec{width:clamp(72px,20vw,240px);height:auto;display:block}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:22px}
-.mode{font-size:14px;font-weight:500;background:rgba(255,255,255,.35);padding:6px 12px;border-radius:999px}
+.mode{font-size:14px;font-weight:700;background:#fff;color:#141414;padding:6px 12px;border-radius:999px}
 .plrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
-.plrow select{width:auto;max-width:100%;background:rgba(255,255,255,.55);border-color:transparent;color:var(--bandink)}
+.plrow select{width:auto;max-width:100%;background:#fff;border-color:transparent;color:#141414}
+.plrow select option{background:#fff;color:#141414}
 .plrow button{min-height:40px;padding:0 14px;font-size:14px}
-#plName{font-size:clamp(34px,7vw,64px);font-weight:800;max-width:14ch;overflow-wrap:anywhere;margin:8px 0 6px}
+#plName{font-size:clamp(32px,7vw,64px);font-weight:800;overflow-wrap:anywhere;margin:8px 0 6px}
 #plSub{font-size:17px;margin:0 0 22px;max-width:60ch}
 .drop{background:#fff;color:#141414;border-radius:22px;padding:16px;box-shadow:0 10px 0 var(--bandink);max-width:760px}
 .drop label{font-weight:700;display:block;margin-bottom:8px}
@@ -56,17 +57,19 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
 .newpl .dropin input{flex:1 1 220px;background:#fff;color:#141414;border-color:#ddd}
 </style>
 <header class="band">
-  <svg class="rec" viewBox="0 0 200 200" aria-hidden="true">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="rec" viewBox="0 0 200 200">
     <circle cx="100" cy="100" r="98" fill="#1a0a06"/>
     <g fill="none" stroke="#3a1a12" stroke-width="1.2"><circle cx="100" cy="100" r="88"/><circle cx="100" cy="100" r="78"/><circle cx="100" cy="100" r="68"/><circle cx="100" cy="100" r="58"/><circle cx="100" cy="100" r="48"/></g>
     <circle cx="100" cy="100" r="30" fill="#d4ff3a"/><circle cx="100" cy="100" r="4" fill="#1a0a06"/>
-  </svg>
+  </symbol></svg>
   <div class="w">
     <div class="top"><strong>Playlist collector</strong><span class="mode" id="mode">Starting…</span></div>
 
     <div id="noPl" class="hide">
-      <h1 id="startH" style="font-size:clamp(34px,7vw,60px);max-width:13ch;margin-bottom:12px">Start a group playlist</h1>
+      <div class="hero"><div>
+      <h1 id="startH" style="font-size:clamp(32px,7vw,60px);margin-bottom:12px">Start a group playlist</h1>
       <p style="margin:0 0 18px;font-size:17px;max-width:52ch">Give it a name, then share this page. Anyone can paste a song link from their own music app.</p>
+      </div><svg class="rec" viewBox="0 0 200 200" aria-hidden="true"><use href="#rec"/></svg></div>
       <form class="newpl" id="newForm">
         <label for="newName" style="font-weight:700;display:block;margin-bottom:8px">Playlist name</label>
         <div class="dropin"><input id="newName" value="New Year's playlist" maxlength="80"><button type="submit" style="background:#141414;color:#fff;border-color:#141414">Create</button></div>
@@ -83,8 +86,10 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
         <input id="renameIn" maxlength="80" aria-label="New playlist name" style="max-width:360px;background:#fff;color:#141414">
         <button type="submit">Save</button><button type="button" id="renameX">Cancel</button>
       </form>
+      <div class="hero"><div>
       <h1 id="plName"></h1>
       <p id="plSub"></p>
+      </div><svg class="rec" viewBox="0 0 200 200" aria-hidden="true"><use href="#rec"/></svg></div>
 
       <div class="drop">
         <label for="paste">Paste a song link</label>
@@ -137,11 +142,12 @@ ol.list{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
 </section>
 
 <style>
-.build{background:var(--deep);color:#f1f1f1;padding:40px 0 48px}
+.build{background:var(--deep);color:#f1f1f1;padding:40px 0 48px;color-scheme:dark}
 .build h2{font-size:clamp(24px,4vw,34px);margin-bottom:8px}
 .build p{color:#bdbdbd;max-width:62ch;margin:0 0 18px}
 .bctl{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
-.bctl select{width:auto;background:#1f1f1f;border-color:#333;color:#f1f1f1}
+.bctl select{width:auto;background:#1f1f1f;border-color:#555;color:#f1f1f1}
+.bctl select option{background:#1f1f1f;color:#f1f1f1}
 .bctl button{border-color:#f1f1f1}
 .prog{height:12px;background:#2c2c2c;border-radius:99px;overflow:hidden;margin:6px 0 4px}
 .prog i{display:block;height:100%;background:var(--lime);width:0;transition:width .3s}
