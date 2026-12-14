@@ -70,7 +70,7 @@ try {
   check(await p.textContent('#plSub') === 'Paste a share link or manually enter the artist and song name.', 'empty playlist: "Paste a share link or manually enter the artist and song name."');
   check(await p.isVisible('#fTitle') && await p.isVisible('#fArtist') && !(await p.isVisible('#fSvc')), 'song and artist boxes are there from the start, nothing to tap');
   check(!(await p.$('.drop .hint')) && !(await p.$('#manualBtn')), 'no text under the paste box');
-  check(await p.textContent('#buildSec h2') === 'Open this playlist in your music app' && !(await p.$('#buildSec h2 + p')) && !/Soundiiz|Pick your app/.test(await p.textContent('#buildSec')), 'music app section: new title, no text under it, no Soundiiz line');
+  check(await p.textContent('#buildSec h2') === 'Open this playlist in your music app' && !(await p.$('#buildSec h2 + p')) && !/Soundiiz|Pick your app|TuneMyMusic|Add all/i.test(await p.textContent('#buildSec')) && !(await p.$('a[href*=tunemymusic]')), 'music app section: new title, no text under it, no Soundiiz line, no TuneMyMusic');
 
   // a Spotify share text: title and artist come from the text, no lookup needed
   await p.fill('#paste', 'Mr. Brightside by The Killers https://open.spotify.com/track/003vvx7Niy0yvhvHt4a68B?si=abc');

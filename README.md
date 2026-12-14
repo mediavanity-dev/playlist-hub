@@ -1,6 +1,8 @@
 # Playlist Hub
 
-A shared playlist collector. Each playlist has its own private link; anyone with it pastes a song share link from Spotify, Apple Music, Amazon Music, YouTube Music, Tidal, Deezer, SoundCloud or Pandora, and it's added to a group playlist. When the list is ready, the "Build it in your app" section opens each song in the app you choose. It can also copy the whole list as text or CSV for too## Stack
+A shared playlist collector. Each playlist has its own private link; anyone with it pastes a song share link from Spotify, Apple Music, Amazon Music, YouTube Music, Tidal, Deezer, SoundCloud or Pandora (or types the song and artist), and it's added to the group playlist. The "Open this playlist in your music app" section opens each song in the app you choose, and can copy the whole list as text or CSV.
+
+## Stack
 
 - `index.html`: the whole page (vanilla JS, no build step), on GitHub Pages
 - `config.js`: Firebase settings for the shared list (Firebase project `playlist-hub-cbb15`, owned by the
