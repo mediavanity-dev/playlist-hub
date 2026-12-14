@@ -106,10 +106,9 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
           <div class="fbar" style="margin:0 0 12px"><span class="chip" id="fSvc"></span><span id="status" role="status"></span></div>
           <div class="grid">
             <div><label for="fTitle">Song</label><input id="fTitle" required maxlength="200"></div>
-            <div><label for="fArtist">Artist</label><input id="fArtist" maxlength="200"></div>
+            <div><label for="fArtist">Artist</label><input id="fArtist" maxlength="200"><div class="picks" id="picks" aria-label="Pick the artist"></div></div>
             <div><label for="fBy">Added by</label><input id="fBy" maxlength="60" placeholder="Your name"></div>
           </div>
-          <div class="picks" id="picks" aria-label="Pick the artist"></div>
           <div class="fbar">
             <button class="go" type="submit" id="saveBtn">Add to playlist</button>
             <button type="button" id="cancelBtn">Cancel</button>
@@ -269,17 +268,26 @@ function jsonp(u){return new Promise((res,rej)=>{
   window[cb]=d=>{done();res(d)};sc.onerror=()=>{done();rej(new Error('load'))};
   sc.src=u+(u.includes('?')?'&':'?')+'callback='+cb;document.head.appendChild(sc)})}
 const getAny=(u,jp)=>getJSON(u).catch(()=>jsonp(jp||u));
-async function artistsFor(title){
-  const n=s=>(s||'').toLowerCase().replace(/\(.*?\)|\[.*?\]|\s-\s.*$/g,'').replace(/[^a-z0-9]/g,'');
-  const want=n(title),seen=new Set(),out=[];
-  const add=(t,a)=>{if(n(t)!==want||!a)return;const k=a.toLowerCase();if(!seen.has(k)&&out.length<5){seen.add(k);out.push(a)}};
+async function search(term){
   const [it,dz]=await Promise.allSettled([
-    getAny('https://itunes.apple.com/search?media=music&entity=song&limit=25&term='+enc(title)),
-    jsonp('https://api.deezer.com/search?output=jsonp&limit=25&q='+enc(title))]);
-  if(it.status==='fulfilled')for(const t of it.value.results||[])add(t.trackName,t.artistName);
-  if(dz.status==='fulfilled')for(const t of dz.value.data||[])add(t.title,t.artist&&t.artist.name);
+    getAny('https://itunes.apple.com/search?media=music&entity=song&limit=50&term='+enc(term)),
+    jsonp('https://api.deezer.com/search?output=jsonp&limit=50&q='+enc(term))]);
   lastDiag='apple '+it.status+', deezer '+dz.status;
+  const out=[];
+  if(it.status==='fulfilled')for(const t of it.value.results||[])out.push([t.trackName,t.artistName]);
+  if(dz.status==='fulfilled')for(const t of dz.value.data||[])out.push([t.title,t.artist&&t.artist.name]);
   return out;
+}
+const strictK=s=>(s||'').toLowerCase().replace(/[(\[]?\b(feat|ft|with)\.?\s[^)\]]*[)\]]?/g,'').replace(/remaster(ed)?(\s\d{4})?|\d{4}\sremaster(ed)?/g,'').replace(/&/g,'and').replace(/[^a-z0-9]/g,'');
+const looseK=s=>(s||'').toLowerCase().replace(/\(.*?\)|\[.*?\]|\s[-–]\s.*$/g,'').replace(/[^a-z0-9]/g,'');
+async function artistsFor(title){
+  const uniq=list=>{const seen=new Set(),o=[];for(const a of list){const k=a.toLowerCase();if(a&&!seen.has(k)){seen.add(k);o.push(a)}}return o};
+  const full=await search(title.replace(/[-–()\[\]]/g,' ').replace(/\s+/g,' ').trim());
+  let exact=uniq(full.filter(([t,a])=>a&&strictK(t)===strictK(title)).map(x=>x[1]));
+  let loose=uniq(full.filter(([t,a])=>a&&looseK(t)===looseK(title)).map(x=>x[1]));
+  const base=title.replace(/\(.*?\)|\[.*?\]|\s[-–]\s.*$/g,'').trim();
+  if(!exact.length&&loose.length<2&&base&&base!==title){const more=await search(base);loose=uniq([...loose,...more.filter(([t,a])=>a&&looseK(t)===looseK(title)).map(x=>x[1])])}
+  return{exact,loose:loose.filter(a=>!exact.some(e=>e.toLowerCase()===a.toLowerCase()))};
 }
 let lastDiag='';
 async function lookup(r){
@@ -411,9 +419,15 @@ async function handlePaste(){
     $('#status').textContent=$('#fTitle').value&&$('#fArtist').value?'Got it. Check the details and add.':!$('#fTitle').value?'Type the song and artist. The '+(SVC[draft.service]||SVC.other).n+' lookup didn\'t answer.':'Type the artist to finish.';
     if($('#fTitle').value&&!$('#fArtist').value){
       $('#status').textContent='Found the song. Looking for the artist…';
-      const opts=await artistsFor($('#fTitle').value);if(draft!==mine)return;
+      const r=await artistsFor($('#fTitle').value);if(draft!==mine)return;
+      let opts=[...r.exact,...r.loose].slice(0,5);
+      if(r.exact.length===1&&!$('#fArtist').value){
+        $('#fArtist').value=r.exact[0];opts=r.loose.slice(0,4);
+        $('#status').textContent='Got it. Check the details and add.'+(opts.length?' Wrong artist? Tap another below.':'');
+      }else{
+        $('#status').textContent=opts.length?'Several artists have a song by this name. Tap the right one under Artist, or type it:':'Type the artist to finish. No match found for that title ('+lastDiag+').';
+      }
       $('#picks').innerHTML=opts.map(a=>'<button type="button" data-a="'+esc(a)+'">'+esc(a)+'</button>').join('');
-      $('#status').textContent=opts.length?'Spotify links only share the song name. Tap the artist, or type it:':'Type the artist to finish. No match found for that title ('+lastDiag+').';
     }
   }
   ($('#fTitle').value?($('#fArtist').value?$('#saveBtn'):$('#fArtist')):$('#fTitle')).focus();
