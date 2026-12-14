@@ -1,0 +1,8 @@
+// Playlist Hub's link reader (worker/), live at https://playlist-hub.mediavanity.workers.dev/resolve
+// on the same Cloudflare account as Song League. The page itself stays on GitHub Pages.
+{
+  "name": "playlist-hub",
+  "main": "worker/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true
+}

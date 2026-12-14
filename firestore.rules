@@ -1,24 +1,44 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Anyone with the site link can read and add to playlists.
-    match /playlists/{id} {
-      allow read: if true;
-      allow create, update: if request.resource.data.keys().hasOnly(['name', 'createdAt'])
-        && request.resource.data.name is string
-        && request.resource.data.name.size() > 0
-        && request.resource.data.name.size() <= 80;
+    function validName(n) { return n is string && n.size() > 0 && n.size() <= 80; }
+    function validSong(d) {
+      return d.title is string && d.title.size() > 0 && d.title.size() <= 200
+        && d.artist is string && d.artist.size() <= 200
+        && d.addedBy is string && d.addedBy.size() <= 60
+        && d['service'] is string && d['service'].size() <= 20
+        && d.url is string && d.url.size() <= 600 && (d.url == '' || d.url.matches('https://.*'))
+        && d['key'] is string && d['key'].size() <= 300
+        && d.links is map;
+    }
+
+    // A playlist is reached only by its link: the id in the link is the secret. It can be read by id
+    // but never listed, so one group can't see or change another group's playlist.
+    match /playlists/{pid} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if pid.matches('[a-z0-9]{20,40}')
+        && request.resource.data.keys().hasOnly(['name', 'createdAt'])
+        && validName(request.resource.data.name)
+        && request.resource.data.createdAt == request.time;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+        && validName(request.resource.data.name);
       allow delete: if false;
+
+      // Songs live inside their playlist; reading them needs the playlist id from the link.
+      // The page saves exactly these fields (marked song-fields in index.html) plus addedAt.
+      match /songs/{sid} {
+        allow read: if true;
+        allow create: if exists(/databases/$(database)/documents/playlists/$(pid))
+          && request.resource.data.keys().hasOnly(['title', 'artist', 'service', 'url', 'key', 'links', 'addedBy', 'addedAt'])
+          && validSong(request.resource.data)
+          && request.resource.data.addedAt == request.time;
+        allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'artist', 'addedBy'])
+          && validSong(request.resource.data);
+        allow delete: if true;
+      }
     }
-    match /songs/{id} {
-      allow read: if true;
-      allow create, update: if request.resource.data.keys().hasOnly(['pid', 'title', 'artist', 'service', 'url', 'key', 'links', 'addedBy', 'addedAt'])
-        && request.resource.data.title is string
-        && request.resource.data.title.size() > 0
-        && request.resource.data.title.size() <= 200
-        && request.resource.data.artist.size() <= 200
-        && request.resource.data.addedBy.size() <= 60;
-      allow delete: if true;
-    }
+    // Anything else is closed, including the old top-level /songs collection (its 3 songs were copied into
+    // their playlist on 2026-12-14; the originals stay there, unreadable).
   }
 }

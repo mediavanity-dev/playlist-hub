@@ -1,32 +1,48 @@
 # Playlist Hub
 
-A shared playlist collector. Anyone with the link pastes a song share link from Spotify, Apple Music, Amazon Music, YouTube Music, Tidal, Deezer, SoundCloud or Pandora, and it's added to a group playlist. When the list is ready, the "Build it in your app" section opens each song in the app you choose. It can also copy the whole list as text or CSV for tools like Soundiiz or TuneMyMusic.
+A shared playlist collector. Each playlist has its own private link; anyone with it pastes a song share link from Spotify, Apple Music, Amazon Music, YouTube Music, Tidal, Deezer, SoundCloud or Pandora, and it's added to a group playlist. When the list is ready, the "Build it in your app" section opens each song in the app you choose. It can also copy the whole list as text or CSV for too## Stack
 
-## Stack
+- `index.html`: the whole page (vanilla JS, no build step), on GitHub Pages
+- `config.js`: Firebase settings for the shared list (Firebase project `playlist-hub-cbb15`, owned by the
+  same Google account gcloud is signed in to)
+- `firestore.rules`: who may read and write what. Data: `playlists/<id>` holds the name, `playlists/<id>/songs`
+  the songs. A playlist can be opened by its id (the long random part of its link) but never listed, so groups
+  can't see each other's lists. If the page starts saving a new song field (marked `song-fields` in
+  `index.html`), add it to the `hasOnly` list too and run `npm run rules`, or saving fails for everyone.
+- `worker/`: the link reader on Cloudflare (`playlist-hub.mediavanity.workers.dev/resolve?url=…`). It opens a
+  shared link on the server and reads the song and artist from the page, which a browser can't do for Spotify,
+  Tidal, Deezer, SoundCloud or short links. `resolve.js` is copied from Song League (`DEV_SongLeague/worker/`)
+  with Tidal/Deezer/SoundCloud title patterns added; keep the two in step. Amazon Music pages carry no song
+  name, so Amazon links are typed in. If the reader is down, the page falls back to its old in-browser lookups.
+- `scripts/`: local server, smoke test, rules publisher; `tests/`: the link reader's parsers
 
-- `index.html`: the whole app (vanilla JS, no build step)
-- `config.js`: Firebase settings (the shared list; Firebase project `playlist-hub-cbb15`)
-- `firestore.rules`: database rules to paste into Firebase (Firestore > Rules). If the page starts saving a new
-  song field, add it to the `hasOnly` list here too and publish the rules, or saving fails for everyone.
-- `scripts/serve.mjs`, `scripts/smoke.mjs`: local server and the smoke test (not part of the site)
-
-Without a Firebase config the page falls back to "Saved on this device only" (browser storage).
+The page never quietly saves "on this device only" while Firebase is configured: if the shared list can't load
+(blocker, bad network) it says so with Try again. Device-only storage is used only without a config (the tests).
 
 ## Run and test
 
     npm install
     npm start          # http://127.0.0.1:8790, uses the LIVE shared list from config.js
+    npm test           # the link reader's parsers, offline
     npm run smoke      # must pass before pushing; SHOTS=<folder> saves phone screenshots
 
 The smoke test runs offline in Edge at phone size: it swaps in an empty `config.js` (so it never writes to the live
-list) and blocks every outside request, then checks pasting links, duplicates, edit/remove/rename, the build view,
-CSV copy, a reload, and that the Firestore rules allow exactly the fields the page saves.
+list), answers the link reader and YouTube with recorded replies and blocks everything else. It checks pasting
+links, duplicates (also across apps), edit/remove/rename, Share link, wrong and bare links, the build view, CSV copy,
+a reload, the "can't reach the shared list" screen, and that the rules allow exactly the fields the page saves.
 
 ## Live
 
 - Site: https://mediavanity-dev.github.io/playlist-hub/ (GitHub Pages from `main`, root folder)
-- Publish a change: run `npm run smoke`, then push to `main`; Pages rebuilds in about a minute.
-- Database rule changes are published by hand in the Firebase console (they don't deploy from this repo).
+- Page change: `npm run smoke`, then push to `main`; Pages rebuilds in about a minute.
+- Link reader change: `npm run deploy` (tests, smoke, then `wrangler deploy`; same Cloudflare account as Song League).
+- Rules change: `npm run rules` (compiles, then publishes with gcloud's login).
+
+History: until 2026-12-14 every playlist was listed to every visitor and songs sat in one top-level `songs`
+collection. The one real playlist ("New Year's playlist", link `#p-mxnqd1a49ledk1`) kept its link; its 3 songs
+were copied under it, and the old collection is closed. Two empty test playlists from that day remain (harmless).
+
+ey don't deploy from this repo).
 
 ## Firebase setup (one time, about 5 minutes)
 
@@ -39,8 +55,10 @@ The Firebase web config is meant to be public, so it's fine in a public repo. Th
 
 ## Optional: song.link key
 
-Email developers@song.link for an API key, then paste it under **Settings** on the site. It fills in song details for every service, including Amazon and Tidal, plus direct links on every app. The key is stored only in your browser.
+Rarely needed now that the link reader handles most services. With a key from developers@song.link pasted
+under **Settings**, the in-browser fallback also fills Amazon links. song.link refuses requests without a key
+(checked 2026-12-14). The key is stored only in your browser.
 
 ## Privacy note
 
-Anyone who has the site address can read and add songs. Fine for a party playlist; don't put anything private in it.
+Anyone who has a playlist's link can read it, add songs, rename it and remove songs. Without the link nobody can find it. Fine for a party playlist; don't put anything private in it.

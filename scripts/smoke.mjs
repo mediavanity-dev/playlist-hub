@@ -1,12 +1,17 @@
 // Headless smoke test (npm run smoke): must pass before pushing (pushing to main publishes the site).
 // Serves the folder locally and drives the page in the installed Edge at phone size, offline:
 // config.js is swapped for an empty one so the page uses "this device only" storage and never writes
-// to the live Firebase list, and every request off this machine (Firebase, fonts, song lookups) is blocked.
+// to the live Firebase list, and every request off this machine is blocked or answered with a recorded reply
+// (the Cloudflare link reader and YouTube's oEmbed).
 //  - static: the Firestore rules allow exactly the fields the page saves; config.js holds a real config
 //  - make a playlist; a pasted Spotify share text fills title and artist; a SoundCloud link fills both from the URL
 //  - duplicate warning, typed-in song, edit, two-tap remove, rename; HTML in a title shows as text
 //  - build view: Open for the song's own app, Find (search) for others; ticks, Select all / Clear all; CSV copy
-//  - everything survives a reload; no page errors; no sideways scroll at phone width
+//  - everything survives a reload; a bare link opens this device's last playlist; a wrong link says so
+//  - the link reader fills a bare Spotify link's artist and Apple Music link; YouTube titles lose "(Official…)";
+//    the same song from another app is flagged; Share link copies the playlist's link
+//  - with Firebase configured but unreachable it says so instead of saving on the device
+//  - no page errors; no sideways scroll at phone width
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -23,7 +28,7 @@ const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: join(SHO
 const html = readFileSync(new URL('index.html', ROOT), 'utf8');
 const rules = readFileSync(new URL('firestore.rules', ROOT), 'utf8');
 const config = readFileSync(new URL('config.js', ROOT), 'utf8');
-const saved = ((html.match(/const s=\{(id:.*?)\};/) || [, ''])[1]).split(',').map((k) => (k.match(/^(\w+)/) || [])[1]).filter((k) => k && k !== 'id');
+const saved = [...((html.match(/const song=\{(.*?)\}; \/\*song-fields/) || [, ''])[1]).split(',').map((k) => (k.match(/^([a-zA-Z]\w*)(?=:|$)/) || [])[1]).filter(Boolean), 'addedAt'];
 const allowed = (rules.match(/match \/songs\/[\s\S]*?hasOnly\(\[([^\]]*)\]/) || [, ''])[1].match(/'(\w+)'/g)?.map((k) => k.slice(1, -1)) || [];
 check(saved.length > 5 && saved.sort().join() === allowed.sort().join(), `Firestore rules allow exactly the song fields the page saves (${saved.join(', ')})`);
 check(/projectId:\s*"[\w-]+"/.test(config) && !/PASTE/.test(config), 'config.js holds the live Firebase config');
@@ -36,6 +41,12 @@ try {
   await ctx.route('**/*', (r) => {
     const u = r.request().url();
     if (u === BASE + 'config.js') return r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG=null;' });
+    if (u.startsWith('https://playlist-hub.mediavanity.workers.dev/resolve')) {
+      const link = new URL(u).searchParams.get('url');
+      if (/7qiZfU4dY1lWllzX7mPBI3/.test(link)) return r.fulfill({ json: { service: 'spotify', guess: { title: 'Shape of You', artist: 'Ed Sheeran' }, results: [{ title: 'Shape of You', artist: 'Ed Sheeran', appleUrl: 'https://music.apple.com/us/album/x/1193701079?i=1193701392' }] }, headers: { 'access-control-allow-origin': '*' } });
+      return r.fulfill({ status: 502, json: { error: 'down' }, headers: { 'access-control-allow-origin': '*' } });
+    }
+    if (u.startsWith('https://www.youtube.com/oembed')) return r.fulfill({ json: { title: 'The Killers - Mr. Brightside (Official Music Video)', author_name: 'TheKillersVEVO' }, headers: { 'access-control-allow-origin': '*' } });
     return u.startsWith(BASE) ? r.continue() : r.abort();
   });
   const errors = [];
@@ -53,7 +64,8 @@ try {
   await p.fill('#newName', 'Saturday Party');
   await p.press('#newName', 'Enter');
   await p.waitForFunction(() => document.querySelector('#plName')?.textContent === 'Saturday Party');
-  check(/^#p-[a-z0-9]+$/.test(await p.evaluate(() => location.hash)), 'new playlist opens with its own link (#p-…)');
+  const plHash = await p.evaluate(() => location.hash);
+  check(/^#p-[a-z0-9]{22}$/.test(plHash), `new playlist opens with its own long private link (${plHash})`);
 
   // a Spotify share text: title and artist come from the text, no lookup needed
   await p.fill('#paste', 'Mr. Brightside by The Killers https://open.spotify.com/track/003vvx7Niy0yvhvHt4a68B?si=abc');
@@ -139,7 +151,52 @@ try {
   await p.evaluate(() => scrollTo(0, 0));
   await shot(p, '2-list');
 
+  // the link reader: a bare Spotify link gets its artist and an Apple Music link
+  await p.fill('#paste', 'https://open.spotify.com/track/7qiZfU4dY1lWllzX7mPBI3');
+  await p.click('#addBtn');
+  await p.waitForFunction(() => document.querySelector('#fArtist').value === 'Ed Sheeran', null, { timeout: 5000 }).catch(() => {});
+  check(await p.inputValue('#fTitle') === 'Shape of You' && await p.inputValue('#fArtist') === 'Ed Sheeran', 'a bare Spotify link fills title and artist through the link reader');
+  await p.click('#saveBtn');
+  await p.waitForFunction(() => document.querySelectorAll('#list li').length === 3);
+  const appleBtn = await p.$eval('#blist li:last-child a', (a) => [a.textContent, a.href]);
+  check(appleBtn[0] === 'Open' && appleBtn[1].startsWith('https://music.apple.com/us/album/x/'), 'the build view opens the song itself in Apple Music, not a search');
+
+  // reader down: YouTube falls back to the in-browser lookup, title cleaned, flagged as already on the list
+  await p.fill('#paste', 'https://youtu.be/gGdGFtwCNBE');
+  await p.click('#addBtn');
+  await p.waitForFunction(() => document.querySelector('#fTitle').value, null, { timeout: 15000 }).catch(() => {});
+  check(await p.inputValue('#fTitle') === 'Mr. Brightside' && await p.inputValue('#fArtist') === 'The Killers', `YouTube title loses "(Official Music Video)" (${await p.inputValue('#fTitle')})`);
+  check(/Already on the list from Spotify/.test(await p.textContent('#dupe')), 'the same song from another app is flagged');
+  await p.click('#cancelBtn');
+
+  // Share link copies this playlist's link
+  await p.evaluate(() => { navigator.share = async (d) => { window.__shared = d; }; });
+  await p.click('#shareBtn');
+  const shared = await p.evaluate(() => window.__shared);
+  check(shared?.url === BASE + plHash && shared.title === 'Saturday Night', 'Share link hands the playlist link to the phone\'s share sheet');
+  await p.evaluate(() => { delete navigator.share; Object.defineProperty(navigator, 'share', { value: undefined }); });
+  await p.click('#shareBtn');
+  check(await p.evaluate(() => navigator.clipboard.readText()) === BASE + plHash, 'without a share sheet it copies the link');
+
+  // a wrong link says so; a bare address opens this device's last playlist
+  await p.goto(BASE + '#p-doesnotexist0000000000');
+  await p.waitForSelector('#badLink:not(.hide)');
+  check(await p.isVisible('#noPl') && !(await p.isVisible('#listSec')), 'a wrong playlist link says so and offers a new one');
+  await p.goto(BASE + 'index.html');
+  await p.waitForFunction(() => document.querySelector('#plName')?.textContent === 'Saturday Night');
+  check(await p.evaluate(() => location.hash) === plHash, 'the bare address opens the last playlist used on this device');
+
   check(await noSideScroll(), 'no sideways page scroll at phone width');
+  // Firebase configured but its code can't load (blocker, bad network): an error, never device-only saving
+  const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx2.route('**/*', (r) => (r.request().url().startsWith(BASE) ? r.continue() : r.abort()));
+  const d = await ctx2.newPage();
+  d.on('pageerror', (e) => errors.push(e.message));
+  await d.goto(BASE + plHash);
+  await d.waitForSelector('#down:not(.hide)', { timeout: 5000 }).catch(() => {});
+  check(await d.isVisible('#down') && !(await d.isVisible('#hasPl')) && !/this device/.test(await d.textContent('#mode')), 'when the shared list can\'t load it says so instead of saving on the device');
+  await shot(d, '3-down');
+
   check(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 } catch (e) {
   console.error(e);

@@ -68,10 +68,17 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
   <div class="w">
     <div class="top"><strong>Playlist collector</strong><span class="mode" id="mode">Starting…</span></div>
 
+    <div id="down" class="newpl hide" role="alert">
+      <h1 style="font-size:clamp(24px,5vw,36px);margin-bottom:10px">Can't reach the shared list</h1>
+      <p id="downTx" style="margin:0 0 14px"></p>
+      <button type="button" id="retryBtn" style="background:#141414;color:#fff;border-color:#141414">Try again</button>
+    </div>
+
     <div id="noPl" class="hide">
       <div class="hero"><div>
       <h1 id="startH" style="font-size:clamp(32px,7vw,60px);margin-bottom:12px">Start a group playlist</h1>
-      <p style="margin:0 0 18px;font-size:17px;max-width:52ch">Give it a name, then share this page. Anyone can paste a song link from their own music app.</p>
+      <p id="badLink" class="hide" style="margin:0 0 12px;font-size:17px;font-weight:700;max-width:52ch">That link doesn't open a playlist. Ask for the link again (all of it, including the part after #), or start a new one here.</p>
+      <p style="margin:0 0 18px;font-size:17px;max-width:52ch">Give it a name, then share its link. Only people with the link can see it, and anyone with it can paste a song link from their own music app.</p>
       </div><svg class="rec" viewBox="0 0 200 200" aria-hidden="true"><use href="#rec"/></svg></div>
       <form class="newpl" id="newForm">
         <label for="newName" style="font-weight:700;display:block;margin-bottom:8px">Playlist name</label>
@@ -82,6 +89,7 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
     <div id="hasPl" class="hide">
       <div class="plrow">
         <select id="plPick" aria-label="Choose playlist"></select>
+        <button id="shareBtn" type="button">Share link</button>
         <button id="renameBtn" type="button">Rename</button>
         <button id="newBtn" type="button">New playlist</button>
       </div>
@@ -296,7 +304,21 @@ async function artistsFor(title){
   return{exact,loose:loose.filter(a=>!exact.some(e=>e.toLowerCase()===a.toLowerCase()))};
 }
 let lastDiag='';
+/* the link reader on Cloudflare (worker/ in this repo): reads Spotify, Tidal, Deezer, SoundCloud and short links */
+const RESOLVER='https://playlist-hub.mediavanity.workers.dev/resolve';
+const cleanTitle=s=>String(s||'').replace(/\s*[([](\d{4}\s+)?(official|lyric|lyrics|audio|video|visualizer|music video|hd|4k|remaster(ed)?( \d{4})?|live)[^)\]]*[)\]]/gi,'').replace(/\s*\|\s*(official|lyric).*$/i,'').replace(/\s+/g,' ').trim();
 async function lookup(r){
+  const viaWorker=await getJSON(RESOLVER+'?url='+enc(r.url)).catch(()=>null);
+  const g=viaWorker&&viaWorker.guess;
+  if(g&&g.title){
+    const top=(viaWorker.results||[])[0],links={};
+    const same=top&&looseK(top.title)===looseK(g.title)&&(!g.artist||strictK(top.artist)===strictK(g.artist));
+    if(same&&safeUrl(top.appleUrl))links.appleMusic=top.appleUrl;
+    return{title:cleanTitle(g.title),artist:g.artist||(same?top.artist:''),links};
+  }
+  return lookupInBrowser(r);
+}
+async function lookupInBrowser(r){
   const key=LS.get('pl.odesli','');
   if(key&&r.url){try{
     const j=await getJSON('https://api.song.link/v1-alpha.1/links?userCountry=US&key='+enc(key)+'&url='+enc(r.url));
@@ -307,35 +329,42 @@ async function lookup(r){
   try{
     if(r.service==='apple'&&r.id){const t=(await getAny('https://itunes.apple.com/lookup?id='+enc(r.id))).results?.[0];if(t)return{title:t.trackName||t.collectionName,artist:t.artistName}}
     if(r.service==='spotify'&&r.url){const j=await getJSON('https://open.spotify.com/oembed?url='+enc(r.url));if(j.title)return{title:j.title}}
-    if(r.service==='youtube'&&r.url){const j=await getJSON('https://www.youtube.com/oembed?format=json&url='+enc(r.url));if(j.title){const topic=/ - Topic$/.test(j.author_name||'');let a=(j.author_name||'').replace(/ - Topic$/,''),t=j.title,x;if(!topic&&(x=t.match(/^(.+?)\s+[-–]\s+(.+)$/))){a=x[1];t=x[2]}return{title:t,artist:a}}}
+    if(r.service==='youtube'&&r.url){const j=await getJSON('https://www.youtube.com/oembed?format=json&url='+enc(r.url));if(j.title){const topic=/ - Topic$/.test(j.author_name||'');let a=(j.author_name||'').replace(/ - Topic$/,''),t=j.title,x;if(!topic&&(x=t.match(/^(.+?)\s+[-–]\s+(.+)$/))){a=x[1];t=x[2]}return{title:cleanTitle(t),artist:a}}}
     if(r.service==='deezer'&&r.id){const j=await jsonp('https://api.deezer.com/track/'+enc(r.id)+'?output=jsonp');if(j.title)return{title:j.title,artist:j.artist?.name}}
   }catch(e){}
   return null;
 }
 
-/* storage: shared db inside Claude, this-device storage elsewhere */
+/* storage. Each playlist is reached only through its link: playlists/<id> holds the name and
+   playlists/<id>/songs the songs, and nobody can list every playlist (see firestore.rules).
+   Without a Firebase config (local tests) the same calls use this device's storage. */
+const rid=()=>{const a=new Uint8Array(22);crypto.getRandomValues(a);return[...a].map(x=>'abcdefghijklmnopqrstuvwxyz0123456789'[x%36]).join('')};
+const ms=t=>typeof t==='number'?t:t&&t.toMillis?t.toMillis():Date.now();
 function localStore(){
-  const pl=new Set(),so=new Map(),P=()=>LS.get('pl.playlists',[]),S=()=>LS.get('pl.songs',[]);
-  const eP=()=>pl.forEach(f=>f(P())),eS=()=>so.forEach((pid,f)=>f(S().filter(s=>s.pid===pid)));
+  const pls=new Map(),sos=new Map(),P=()=>LS.get('pl.playlists',[]),S=()=>LS.get('pl.songs',[]);
+  const eP=()=>pls.forEach((id,f)=>f(P().find(p=>p.id===id)||null)),eS=()=>sos.forEach((id,f)=>f(S().filter(s=>s.pid===id)));
   return{shared:false,
-    subPlaylists(f){pl.add(f);f(P());return()=>pl.delete(f)},
-    subSongs(pid,f){so.set(f,pid);f(S().filter(s=>s.pid===pid));return()=>so.delete(f)},
-    async putPlaylist(p){LS.set('pl.playlists',[...P().filter(x=>x.id!==p.id),p]);eP()},
-    async putSong(s){LS.set('pl.songs',[...S().filter(x=>x.id!==s.id),s]);eS()},
-    async delSong(id){LS.set('pl.songs',S().filter(x=>x.id!==id));eS()}};
+    subPlaylist(id,f){pls.set(f,id);f(P().find(p=>p.id===id)||null);return()=>pls.delete(f)},
+    subSongs(id,f){sos.set(f,id);f(S().filter(s=>s.pid===id));return()=>sos.delete(f)},
+    async createPlaylist(id,name){LS.set('pl.playlists',[...P(),{id,name,createdAt:Date.now()}]);eP()},
+    async renamePlaylist(id,name){LS.set('pl.playlists',P().map(p=>p.id===id?{...p,name}:p));eP()},
+    async addSong(pid,s){LS.set('pl.songs',[...S(),{...s,id:uid(),pid,addedAt:Date.now()}]);eS()},
+    async updateSong(pid,id,f){LS.set('pl.songs',S().map(s=>s.id===id?{...s,...f}:s));eS()},
+    async delSong(pid,id){LS.set('pl.songs',S().filter(x=>x.id!==id));eS()}};
 }
 function dbStore(db){
-  const rows=s=>s.docs.map(d=>({...d.data(),id:d.id}));
-  const strip=o=>{const c={...o};delete c.id;return c};
+  const now=()=>firebase.firestore.FieldValue.serverTimestamp();
   return{shared:true,
-    subPlaylists(f,err){return db.collection('playlists').onSnapshot(s=>f(rows(s),s),err)},
-    subSongs(pid,f,err){return db.collection('songs').where('pid','==',pid).onSnapshot(s=>f(rows(s)),err)},
-    putPlaylist(p){return db.doc('playlists/'+p.id).set(strip(p))},
-    putSong(s){return db.doc('songs/'+s.id).set(strip(s))},
-    delSong(id){return db.doc('songs/'+id).delete()}};
+    subPlaylist(id,f,err){return db.doc('playlists/'+id).onSnapshot(s=>{if(!s.exists&&s.metadata.fromCache)return;f(s.exists?{...s.data(),id}:null)},err)},
+    subSongs(id,f,err){return db.collection('playlists/'+id+'/songs').onSnapshot(s=>f(s.docs.map(d=>({...d.data({serverTimestamps:'estimate'}),id:d.id}))),err)},
+    createPlaylist(id,name){return db.doc('playlists/'+id).set({name,createdAt:now()})},
+    renamePlaylist(id,name){return db.doc('playlists/'+id).update({name})},
+    addSong(pid,s){return db.collection('playlists/'+pid+'/songs').doc(uid()).set({...s,addedAt:now()})},
+    updateSong(pid,id,f){return db.doc('playlists/'+pid+'/songs/'+id).update(f)},
+    delSong(pid,id){return db.doc('playlists/'+pid+'/songs/'+id).delete()}};
 }
 
-let store,playlists=[],cur=null,songs=[],unsubSongs=null,draft=null,editId=null;
+let store,cur=null,songs=[],unsubPl=null,unsubSongs=null,draft=null,editId=null,isDown=false;
 
 const toastEl=$('#toast');let tt;
 function toast(m){toastEl.textContent=m;toastEl.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>toastEl.classList.remove('on'),2600)}
@@ -345,38 +374,69 @@ $('#odKey').value=LS.get('pl.odesli','');
 $('#myName').addEventListener('input',e=>LS.set('pl.name',e.target.value.trim()));
 $('#odKey').addEventListener('input',e=>LS.set('pl.odesli',e.target.value.trim()));
 
-function renderPlaylists(){
-  const has=playlists.length>0;
-  $('#noPl').classList.toggle('hide',has);$('#hasPl').classList.toggle('hide',!has);
-  $('#listSec').hidden=!has;$('#buildSec').hidden=!has;
-  $('#plPick').innerHTML=playlists.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');
-  $('#plPick').classList.toggle('hide',playlists.length<2);
-  if(cur){$('#plPick').value=cur.id;cur=playlists.find(p=>p.id===cur.id)||cur;$('#plName').textContent=cur.name}
+/* playlists opened on this device, newest first, for the picker */
+const recent=()=>LS.get('pl.recent',[]);
+const remember=(id,name)=>LS.set('pl.recent',[{id,name},...recent().filter(r=>r.id!==id)].slice(0,20));
+const forget=id=>LS.set('pl.recent',recent().filter(r=>r.id!==id));
+
+function show(view){ // 'start' | 'playlist' | 'down'
+  $('#down').classList.toggle('hide',view!=='down');
+  $('#noPl').classList.toggle('hide',view!=='start');
+  $('#hasPl').classList.toggle('hide',view!=='playlist');
+  $('#listSec').hidden=$('#buildSec').hidden=view!=='playlist';
+}
+function down(why){
+  isDown=true;setMode("Can't reach the shared list");
+  $('#downTx').textContent=why||'Check your connection. An ad or content blocker can also stop it; allow this site and try again.';
+  show('down');
+}
+function renderHeader(){
+  if(!cur)return;
+  $('#plName').textContent=cur.name;
+  const r=recent();
+  $('#plPick').innerHTML=r.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');
+  $('#plPick').value=cur.id;$('#plPick').classList.toggle('hide',r.length<2);
+}
+function startView(bad){
+  cur=null;$('#badLink').classList.toggle('hide',!bad);$('#startH').textContent='Start a group playlist';show('start');
 }
 function pickFromHash(){
-  if(!playlists.length)return;
+  if(isDown)return;
   const id=(location.hash.match(/^#p-([a-z0-9]+)$/)||[])[1];
-  const p=playlists.find(x=>x.id===id)||(cur&&playlists.find(x=>x.id===cur.id))||playlists[0];
-  if(cur&&cur.id===p.id){cur=p;$('#plName').textContent=p.name;return}
-  cur=p;$('#plPick').value=p.id;$('#plName').textContent=p.name;
+  if(!id){const r=recent()[0];if(r){location.replace('#p-'+r.id);return}startView(false);return}
+  if(cur&&cur.id===id)return;
+  if(unsubPl)try{unsubPl()}catch(e){}
   if(unsubSongs)try{unsubSongs()}catch(e){}
-  songs=[];renderSongs();
-  unsubSongs=store.subSongs(p.id,list=>{songs=list.sort((a,b)=>(a.addedAt||0)-(b.addedAt||0));renderSongs()},e=>toast('Could not load songs. Check your connection.'));
+  cur={id,name:''};songs=[];renderSongs();
+  let opened=false;
+  unsubPl=store.subPlaylist(id,p=>{
+    if(!cur||cur.id!==id)return;
+    if(!p){forget(id);startView(true);return}
+    cur=p;remember(id,p.name);renderHeader();setMode(store.shared?'Shared list: everyone with the link sees it':'Saved on this device only');
+    if(!opened){opened=true;show('playlist')}
+  },()=>down());
+  unsubSongs=store.subSongs(id,list=>{songs=list.sort((a,b)=>ms(a.addedAt)-ms(b.addedAt));renderSongs()},()=>down());
 }
 window.addEventListener('hashchange',pickFromHash);
 $('#plPick').addEventListener('change',e=>{location.hash='p-'+e.target.value});
+$('#retryBtn').addEventListener('click',()=>location.reload());
 
 $('#newForm').addEventListener('submit',async e=>{
   e.preventDefault();const name=$('#newName').value.trim();if(!name)return;
-  const p={id:uid(),name,createdAt:Date.now()};
-  try{await store.putPlaylist(p);location.hash='p-'+p.id;$('#noPl').dataset.adding='';toast('Playlist created')}catch(err){toast("Couldn't create it. You may need edit access to this page.")}
+  const id=rid();
+  try{await store.createPlaylist(id,name);remember(id,name);cur=null;location.hash='p-'+id;toast('Playlist created. Tap Share link to invite people.')}catch(err){toast("Couldn't create it. Check your connection.")}
 });
-$('#newBtn').addEventListener('click',()=>{$('#hasPl').classList.add('hide');$('#noPl').classList.remove('hide');$('#startH').textContent='New playlist';$('#newName').value='';$('#newName').focus();$('#noPl').dataset.adding='1'});
+$('#newBtn').addEventListener('click',()=>{show('start');$('#badLink').classList.add('hide');$('#startH').textContent='New playlist';$('#newName').value='';$('#newName').focus()});
+$('#shareBtn').addEventListener('click',async()=>{
+  if(!cur)return;const url=location.href.split('#')[0]+'#p-'+cur.id;
+  if(navigator.share){try{await navigator.share({title:cur.name,text:'Add songs to "'+cur.name+'"',url});return}catch(e){if(e&&e.name==='AbortError')return}}
+  try{await navigator.clipboard.writeText(url);toast('Link copied. Anyone with it can add songs.')}catch(e){prompt('Copy this link:',url)}
+});
 $('#renameBtn').addEventListener('click',()=>{$('#renameForm').classList.remove('hide');$('#renameIn').value=cur?.name||'';$('#renameIn').focus()});
 $('#renameX').addEventListener('click',()=>$('#renameForm').classList.add('hide'));
 $('#renameForm').addEventListener('submit',async e=>{
   e.preventDefault();const n=$('#renameIn').value.trim();if(!n||!cur)return;
-  try{await store.putPlaylist({...cur,name:n});$('#renameForm').classList.add('hide')}catch(err){toast("Couldn't rename it.")}
+  try{await store.renamePlaylist(cur.id,n);$('#renameForm').classList.add('hide')}catch(err){toast("Couldn't rename it.")}
 });
 
 function renderSongs(){
@@ -396,7 +456,7 @@ $('#list').addEventListener('click',async e=>{
   if(e.target.closest('[data-edit]')){editId=s.id;draft={...s};openForm('Editing');window.scrollTo({top:0,behavior:'smooth'})}
   const d=e.target.closest('[data-del]');
   if(d){if(!d.classList.contains('armed')){d.classList.add('armed');d.textContent='Tap to confirm';setTimeout(()=>{d.classList.remove('armed');d.textContent='Remove'},3000);return}
-    try{await store.delSong(s.id);toast('Removed')}catch(err){toast("Couldn't remove it.")}}
+    try{await store.delSong(cur.id,s.id);toast('Removed')}catch(err){toast("Couldn't remove it.")}}
 });
 
 function openForm(statusText){
@@ -423,7 +483,7 @@ async function handlePaste(){
   if(!(draft.title&&draft.artist)&&draft.url){
     const mine=draft;const got=await lookup(draft);if(draft!==mine)return;
     if(got){if(!$('#fTitle').value&&got.title)$('#fTitle').value=got.title;if(!$('#fArtist').value&&got.artist)$('#fArtist').value=got.artist;if(got.links)draft.links=got.links}
-    $('#status').textContent=$('#fTitle').value&&$('#fArtist').value?'Got it. Check the details and add.':!$('#fTitle').value?(['amazon','tidal','other'].includes(draft.service)&&!LS.get('pl.odesli','')?(SVC[draft.service]||SVC.other).n+' links only hold a code, not the song name. Tap Open link to check it, then type the song and artist. (A song.link key in Settings fills these in.)':'Type the song and artist. The '+(SVC[draft.service]||SVC.other).n+' lookup didn\'t answer. Tap Open link to check the song.'):'Type the artist to finish.';
+    $('#status').textContent=$('#fTitle').value&&$('#fArtist').value?'Got it. Check the details and add.':!$('#fTitle').value?(draft.service==='amazon'&&!LS.get('pl.odesli','')?'Amazon Music links only hold a code, not the song name. Tap Open link to check it, then type the song and artist. (A song.link key in Settings fills these in.)':'Type the song and artist. The '+(SVC[draft.service]||SVC.other).n+' lookup didn\'t answer. Tap Open link to check the song.'):'Type the artist to finish.';
     if($('#fTitle').value&&!$('#fArtist').value){
       $('#status').textContent='Found the song. Looking for the artist…';
       const r=await artistsFor($('#fTitle').value);if(draft!==mine)return;
@@ -437,6 +497,7 @@ async function handlePaste(){
       $('#picks').innerHTML=opts.map(a=>'<button type="button" data-a="'+esc(a)+'">'+esc(a)+'</button>').join('');
     }
   }
+  if(!known){const t=twinOf($('#fTitle').value,$('#fArtist').value);if(t)$('#dupe').textContent='Already on the list from '+(SVC[t.service]||SVC.other).n+(t.addedBy?' (added by '+t.addedBy+')':'');}
   ($('#fTitle').value?($('#fArtist').value?$('#saveBtn'):$('#fArtist')):$('#fTitle')).focus();
 }
 $('#addBtn').addEventListener('click',handlePaste);
@@ -444,19 +505,20 @@ $('#paste').addEventListener('paste',()=>setTimeout(handlePaste,0));
 $('#paste').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();handlePaste()}});
 
 const norm=s=>(s||'').toLowerCase().replace(/\(.*?\)|\[.*?\]|feat\..*$/g,'').replace(/[^a-z0-9]/g,'');
+const twinOf=(title,artist,key)=>songs.find(s=>s.id!==editId&&((key&&s.key===key)||(title&&norm(s.title)===norm(title)&&norm(s.artist)===norm(artist))));
 $('#songForm').addEventListener('submit',async e=>{
   e.preventDefault();if(!cur||!draft)return;
   const title=$('#fTitle').value.trim(),artist=$('#fArtist').value.trim(),by=$('#fBy').value.trim();
   if(!title){$('#fTitle').focus();return}
   if(by)LS.set('pl.name',by),$('#myName').value=by;
   if(!editId){
-    const twin=songs.find(s=>(draft.key&&s.key===draft.key)||(norm(s.title)===norm(title)&&norm(s.artist)===norm(artist)));
+    const twin=twinOf(title,artist,draft.key);
     if(twin&&$('#dupe').dataset.ok!==twin.id){$('#dupe').textContent='Already on the list'+(twin.addedBy?' (added by '+twin.addedBy+')':'')+'. Tap again to add anyway.';$('#dupe').dataset.ok=twin.id;return}
   }
-  const s={id:editId||uid(),pid:cur.id,title,artist,service:draft.service,url:safeUrl(draft.url),key:draft.key||'',links:draft.links||{},addedBy:by,addedAt:draft.addedAt||Date.now()};
+  const song={title,artist,service:draft.service||'manual',url:safeUrl(draft.url),key:String(draft.key||'').slice(0,300),links:draft.links||{},addedBy:by}; /*song-fields; addedAt is set by the store*/
   $('#saveBtn').disabled=true;
-  try{await store.putSong(s);toast(editId?'Saved':'Added "'+title+'"');$('#paste').value='';$('#dupe').dataset.ok='';closeForm()}
-  catch(err){$('#status').textContent="Couldn't save. You may need Contributor access to this page."}
+  try{await (editId?store.updateSong(cur.id,editId,{title,artist,addedBy:by}):store.addSong(cur.id,song));toast(editId?'Saved':'Added "'+title+'"');$('#paste').value='';$('#dupe').dataset.ok='';closeForm()}
+  catch(err){$('#status').textContent="Couldn't save. Check your connection and try again."}
   finally{$('#saveBtn').disabled=false}
 });
 
@@ -501,21 +563,17 @@ $('#copyCsv').addEventListener('click',()=>copy(['Title,Artist,Added by,Link',..
 function setMode(t){$('#mode').textContent=t}
 async function start(){
   let db=null;
-  const fc=window.FIREBASE_CONFIG;
-  if(fc&&fc.apiKey&&!/PASTE/.test(fc.apiKey)&&window.firebase){try{firebase.initializeApp(fc);db=firebase.firestore()}catch(e){console.error(e)}}
-  else if(window.claude&&typeof window.claude.use==='function'){setMode('Connecting to the shared list…');try{db=await window.claude.use('db')}catch(e){}}
+  const fc=window.FIREBASE_CONFIG,wanted=!!(fc&&fc.apiKey&&!/PASTE/.test(fc.apiKey));
+  if(wanted){
+    // Never fall back to this device's storage when the shared list is configured: that person's songs
+    // would silently never reach anyone else.
+    if(!window.firebase){down();return}
+    try{firebase.initializeApp(fc);db=firebase.firestore()}catch(e){console.error(e);down();return}
+  }
   store=db?dbStore(db):localStore();
-  setMode(db?'Shared list: everyone with this page sees it':'Saved on this device only');
-  let got=false;const timer=setTimeout(()=>{if(!got)setMode('Still connecting… check your connection')},10000);
-  store.subPlaylists((list,snap)=>{
-    if(snap&&snap.metadata&&snap.metadata.fromCache&&!list.length)return;
-    got=true;clearTimeout(timer);setMode(db?'Shared list: everyone with this page sees it':'Saved on this device only');
-    playlists=list.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
-    const adding=$('#noPl').dataset.adding==='1';
-    renderPlaylists();
-    if(adding){$('#hasPl').classList.add('hide');$('#noPl').classList.remove('hide')}
-    pickFromHash();
-  },()=>{setMode("Couldn't reach the shared list")});
+  setMode(db?'Connecting to the shared list…':'Saved on this device only');
+  pickFromHash();
+  setTimeout(()=>{if(!isDown&&cur&&$('#hasPl').classList.contains('hide')&&$('#noPl').classList.contains('hide'))setMode('Still connecting… check your connection')},10000);
 }
 start();
 }
