@@ -87,6 +87,8 @@ export function guessFromPage(service, tags) {
   return base ? { title: cleanTitle(base), artist: '' } : null;
 }
 
+export const isServiceName = (t) => /^(amazon( music)?|spotify|tidal|deezer|soundcloud|youtube( music)?|pandora|apple music|music)$/i.test(String(t || '').trim());
+
 // YouTube: "Artist - Song (Official Video)" by channel "ArtistVEVO" / "Artist - Topic".
 export function guessFromVideo(videoTitle, channel) {
   const title = cleanTitle(videoTitle);
@@ -159,6 +161,9 @@ export async function resolveLink(url, country = 'us') {
   if (!guess) {
     try { guess = guessFromPage(service, await pageTags(url)); } catch {}
   }
+  // A blank app shell (Amazon Music's page for anyone but known preview bots) only gives the service's own
+  // name as its title; that is not a song.
+  if (guess && isServiceName(guess.title)) guess = null;
   if (!guess?.title) return { service, guess: null, results: [] };
   // The iTunes search only adds an Apple Music link and fills a missing artist: a failure (often 429) must
   // not lose the song already read from the link.

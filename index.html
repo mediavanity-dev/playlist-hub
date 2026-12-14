@@ -310,7 +310,7 @@ const cleanTitle=s=>String(s||'').replace(/\s*[([](\d{4}\s+)?(official|lyric|lyr
 async function lookup(r){
   const viaWorker=await getJSON(RESOLVER+'?url='+enc(r.url)).catch(()=>null);
   const g=viaWorker&&viaWorker.guess;
-  if(g&&g.title){
+  if(g&&g.title&&!/^(amazon( music)?|spotify|tidal|deezer|soundcloud|youtube( music)?|pandora|apple music|music)$/i.test(g.title.trim())){
     const top=(viaWorker.results||[])[0],links={};
     const same=top&&looseK(top.title)===looseK(g.title)&&(!g.artist||strictK(top.artist)===strictK(g.artist));
     if(same&&safeUrl(top.appleUrl))links.appleMusic=top.appleUrl;

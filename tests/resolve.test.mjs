@@ -1,7 +1,7 @@
 // npm test: the link reader's parsers, offline, on page titles the services really served (2026-12-14).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { guessFromPage, guessFromVideo, cleanTitle, serviceOf, appleSongId } from '../worker/resolve.js';
+import { guessFromPage, guessFromVideo, cleanTitle, serviceOf, appleSongId, isServiceName } from '../worker/resolve.js';
 
 test('Spotify: "Song - song and lyrics by Artist | Spotify"', () => {
   assert.deepEqual(guessFromPage('spotify', { title: 'Mr. Brightside - song and lyrics by The Killers | Spotify' }), { title: 'Mr. Brightside', artist: 'The Killers' });
@@ -24,4 +24,9 @@ test('services and Apple ids', () => {
   assert.equal(serviceOf('https://spotify.link/abc'), 'spotify');
   assert.equal(serviceOf('javascript:alert(1)'), null);
   assert.equal(appleSongId('https://music.apple.com/us/album/hot-fuss/1440757818?i=1440758179'), '1440758179');
+});
+
+test('a blank page titled with the service name is not a song (Amazon Music share links)', () => {
+  assert.ok(isServiceName('Amazon Music') && isServiceName('Spotify') && !isServiceName('Amazon'.padEnd(7, 's')));
+  assert.ok(!isServiceName('Mr. Brightside'));
 });
