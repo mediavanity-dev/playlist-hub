@@ -388,6 +388,7 @@ function renderHeader(){
   $('#plPick').value=cur.id;$('#plPick').classList.toggle('hide',r.length<2);
 }
 function startView(bad){
+  setMode(store&&store.shared?'Shared list: everyone with the link sees it':'Saved on this device only');
   cur=null;$('#badLink').classList.toggle('hide',!bad);$('#startH').textContent='Start a group playlist';show('start');
 }
 function pickFromHash(){
