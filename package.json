@@ -1,0 +1,14 @@
+{
+  "name": "playlist-hub",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Playlist Hub: a shared playlist anyone with the link can add songs to from any music app",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}
