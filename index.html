@@ -112,6 +112,7 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
           <div class="fbar">
             <button class="go" type="submit" id="saveBtn">Add to playlist</button>
             <button type="button" id="cancelBtn">Cancel</button>
+            <a class="btn hide" id="fOpen" href="#" target="_blank" rel="noopener">Open link</a>
             <span id="dupe" style="font-size:14px;font-weight:700"></span>
           </div>
         </form>
@@ -405,6 +406,7 @@ function openForm(statusText){
   $('#fBy').value=draft.addedBy||LS.get('pl.name','');
   $('#status').textContent=statusText||'';$('#dupe').textContent='';$('#picks').innerHTML='';
   $('#saveBtn').textContent=editId?'Save changes':'Add to playlist';
+  const ol=safeUrl(draft.url);$('#fOpen').classList.toggle('hide',!ol);if(ol)$('#fOpen').href=ol;
 }
 function closeForm(){$('#songForm').classList.add('hide');draft=null;editId=null}
 $('#cancelBtn').addEventListener('click',closeForm);
@@ -421,7 +423,7 @@ async function handlePaste(){
   if(!(draft.title&&draft.artist)&&draft.url){
     const mine=draft;const got=await lookup(draft);if(draft!==mine)return;
     if(got){if(!$('#fTitle').value&&got.title)$('#fTitle').value=got.title;if(!$('#fArtist').value&&got.artist)$('#fArtist').value=got.artist;if(got.links)draft.links=got.links}
-    $('#status').textContent=$('#fTitle').value&&$('#fArtist').value?'Got it. Check the details and add.':!$('#fTitle').value?'Type the song and artist. The '+(SVC[draft.service]||SVC.other).n+' lookup didn\'t answer.':'Type the artist to finish.';
+    $('#status').textContent=$('#fTitle').value&&$('#fArtist').value?'Got it. Check the details and add.':!$('#fTitle').value?(['amazon','tidal','other'].includes(draft.service)&&!LS.get('pl.odesli','')?(SVC[draft.service]||SVC.other).n+' links only hold a code, not the song name. Tap Open link to check it, then type the song and artist. (A song.link key in Settings fills these in.)':'Type the song and artist. The '+(SVC[draft.service]||SVC.other).n+' lookup didn\'t answer. Tap Open link to check the song.'):'Type the artist to finish.';
     if($('#fTitle').value&&!$('#fArtist').value){
       $('#status').textContent='Found the song. Looking for the artist…';
       const r=await artistsFor($('#fTitle').value);if(draft!==mine)return;
