@@ -64,6 +64,9 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
 .found b{display:block;overflow-wrap:anywhere;line-height:1.25}.found .meta{font-size:14px;color:#555;overflow-wrap:anywhere}
 .found button{min-height:40px;padding:0 14px;font-size:14px;background:#141414;color:#fff;border-color:#141414}
 .typebtn{min-height:36px;margin-top:8px;padding:0 4px;border:0;font-size:14px;font-weight:600;text-decoration:underline;color:#444}
+.delbox{background:#fff;color:#141414;border-radius:18px;padding:14px 16px;margin:8px 0 12px;max-width:620px}
+.delbox p{margin:0 0 8px;font-weight:700}.delbox .delnote{font-weight:400;font-size:14px;color:#444;margin:8px 0 0}
+.delbox button{color:#141414}.delbox .danger{background:#b3261e;border-color:#b3261e;color:#fff}
 .newpl{background:#fff;color:#141414;border-radius:22px;padding:18px;max-width:560px;box-shadow:0 10px 0 var(--bandink)}
 .newpl .dropin input{flex:1 1 220px;background:#fff;color:#141414;border-color:#ddd}
 </style>
@@ -85,7 +88,7 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
     <div id="noPl" class="hide">
       <div class="hero"><div>
       <h1 id="startH" style="font-size:clamp(32px,7vw,60px);margin-bottom:12px">Start a group playlist</h1>
-      <p id="badLink" class="hide" style="margin:0 0 12px;font-size:17px;font-weight:700;max-width:52ch">That link doesn't open a playlist. Ask for the link again (all of it, including the part after #), or start a new one here.</p>
+      <p id="badLink" class="hide" style="margin:0 0 12px;font-size:17px;font-weight:700;max-width:52ch">That link doesn't open a playlist. It may have been deleted, or the link is incomplete: ask for it again (all of it, including the part after #), or start a new one here.</p>
       <p style="margin:0 0 18px;font-size:17px;max-width:52ch">Give it a name, then share its link. Only people with the link can see it, and anyone with it can add songs: paste a link from their own music app, or search.</p>
       </div><svg class="rec" viewBox="0 0 200 200" aria-hidden="true"><use href="#rec"/></svg></div>
       <form class="newpl" id="newForm">
@@ -100,6 +103,16 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
         <button id="shareBtn" type="button">Share link</button>
         <button id="renameBtn" type="button">Rename</button>
         <button id="newBtn" type="button">New playlist</button>
+        <button id="delBtn" type="button">Delete</button>
+      </div>
+      <div id="delBox" class="delbox hide" role="group" aria-labelledby="delQ">
+        <p id="delQ"></p>
+        <div class="plrow">
+          <button type="button" id="delHere">Remove from this device</button>
+          <button type="button" id="delAll" class="danger">Delete for everyone</button>
+          <button type="button" id="delX">Cancel</button>
+        </div>
+        <p class="delnote">Remove from this device: it leaves your list here, and still works for everyone with the link. Delete for everyone: the playlist and all its songs are gone for good, for everyone.</p>
       </div>
       <form id="renameForm" class="plrow hide">
         <input id="renameIn" maxlength="80" aria-label="New playlist name" style="max-width:360px;background:#fff;color:#141414">
@@ -315,7 +328,8 @@ function localStore(){
     async renamePlaylist(id,name){LS.set('pl.playlists',P().map(p=>p.id===id?{...p,name}:p));eP()},
     async addSong(pid,s){LS.set('pl.songs',[...S(),{...s,id:uid(),pid,addedAt:Date.now()}]);eS()},
     async updateSong(pid,id,f){LS.set('pl.songs',S().map(s=>s.id===id?{...s,...f}:s));eS()},
-    async delSong(pid,id){LS.set('pl.songs',S().filter(x=>x.id!==id));eS()}};
+    async delSong(pid,id){LS.set('pl.songs',S().filter(x=>x.id!==id));eS()},
+    async delPlaylist(id){LS.set('pl.songs',S().filter(x=>x.pid!==id));LS.set('pl.playlists',P().filter(p=>p.id!==id));eS();eP()}};
 }
 function dbStore(db){
   const now=()=>firebase.firestore.FieldValue.serverTimestamp();
@@ -326,7 +340,13 @@ function dbStore(db){
     renamePlaylist(id,name){return db.doc('playlists/'+id).update({name})},
     addSong(pid,s){return db.collection('playlists/'+pid+'/songs').doc(uid()).set({...s,addedAt:now()})},
     updateSong(pid,id,f){return db.doc('playlists/'+pid+'/songs/'+id).update(f)},
-    delSong(pid,id){return db.doc('playlists/'+pid+'/songs/'+id).delete()}};
+    delSong(pid,id){return db.doc('playlists/'+pid+'/songs/'+id).delete()},
+    // Songs first (in batches), then the playlist itself, so nothing is left behind unreachable.
+    async delPlaylist(id){
+      const all=await db.collection('playlists/'+id+'/songs').get();
+      for(let i=0;i<all.docs.length;i+=400){const b=db.batch();all.docs.slice(i,i+400).forEach(d=>b.delete(d.ref));await b.commit()}
+      await db.doc('playlists/'+id).delete();
+    }};
 }
 
 let store,cur=null,songs=[],unsubPl=null,unsubSongs=null,draft=null,editId=null,isDown=false;
@@ -396,7 +416,28 @@ $('#shareBtn').addEventListener('click',async()=>{
   if(navigator.share){try{await navigator.share({title:cur.name,text:'Add songs to "'+cur.name+'"',url});return}catch(e){if(e&&e.name==='AbortError')return}}
   try{await navigator.clipboard.writeText(url);toast('Link copied. Anyone with it can add songs.')}catch(e){prompt('Copy this link:',url)}
 });
-$('#renameBtn').addEventListener('click',()=>{$('#renameForm').classList.remove('hide');$('#renameIn').value=cur?.name||'';$('#renameIn').focus()});
+/* deleting: "Remove from this device" only forgets it here; "Delete for everyone" (two taps) removes it and
+   its songs for everyone. Anyone with the link can already remove every song, so this adds no new power. */
+function leavePlaylist(id){
+  forget(id);$('#delBox').classList.add('hide');
+  if(unsubPl)try{unsubPl()}catch(e){}
+  if(unsubSongs)try{unsubSongs()}catch(e){}
+  unsubPl=unsubSongs=null;cur=null;songs=[];renderSongs();
+  const next=recent()[0];if(next)location.hash='p-'+next.id;else{history.replaceState(null,'',location.pathname);startView(false)}
+}
+$('#delBtn').addEventListener('click',()=>{if(!cur)return;$('#renameForm').classList.add('hide');$('#delQ').textContent='Delete "'+cur.name+'"?';
+  const a=$('#delAll');a.classList.remove('armed');a.textContent='Delete for everyone';$('#delBox').classList.remove('hide');$('#delHere').focus()});
+$('#delX').addEventListener('click',()=>$('#delBox').classList.add('hide'));
+$('#delHere').addEventListener('click',()=>{if(!cur)return;const n=cur.name;leavePlaylist(cur.id);toast('"'+n+'" removed from this device')});
+$('#delAll').addEventListener('click',async e=>{
+  if(!cur)return;const b=e.currentTarget;
+  if(!b.classList.contains('armed')){b.classList.add('armed');b.textContent='Tap again to delete it for everyone';setTimeout(()=>{b.classList.remove('armed');b.textContent='Delete for everyone'},4000);return}
+  const id=cur.id,n=cur.name;b.disabled=true;
+  try{if(unsubPl)try{unsubPl()}catch(x){}unsubPl=null;await store.delPlaylist(id);leavePlaylist(id);toast('"'+n+'" deleted')}
+  catch(err){toast("Couldn't delete it. Check your connection and try again.");cur=null;pickFromHash()}
+  finally{b.disabled=false}
+});
+$('#renameBtn').addEventListener('click',()=>{$('#delBox').classList.add('hide');$('#renameForm').classList.remove('hide');$('#renameIn').value=cur?.name||'';$('#renameIn').focus()});
 $('#renameX').addEventListener('click',()=>$('#renameForm').classList.add('hide'));
 $('#renameForm').addEventListener('submit',async e=>{
   e.preventDefault();const n=$('#renameIn').value.trim();if(!n||!cur)return;
@@ -475,10 +516,10 @@ async function handlePaste(){
   if(!known){const t=twinOf($('#fTitle').value,$('#fArtist').value);if(t)$('#dupe').textContent='Already on the list from '+(SVC[t.service]||SVC.other).n+(t.addedBy?' (added by '+t.addedBy+')':'');}
   ($('#fTitle').value?($('#fArtist').value?$('#saveBtn'):$('#fArtist')):$('#fTitle')).focus();
 }
-/* search: one box takes a link (read as before) or words (searched in a catalogue). The catalogue suits the
+/* search: one box takes a link (read as before) or words (searched in a catalog). The catalog suits the
    device: iPhone, iPad and Mac search Apple's (a pick links straight to the song in Apple Music, their built-in
-   app); other devices search Deezer's open catalogue and a pick opens in YouTube Music (built into Android).
-   Spotify and YouTube can't be searched from a web page without a developer key. If the device's catalogue
+   app); other devices search Deezer's open catalog and a pick opens in YouTube Music (built into Android).
+   Spotify and YouTube can't be searched from a web page without a developer key. If the device's catalog
    doesn't answer, the other one is used. */
 const appleDevice=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent));
 async function findApple(term){

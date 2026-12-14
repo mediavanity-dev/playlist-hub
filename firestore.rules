@@ -23,7 +23,9 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
       allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
         && validName(request.resource.data.name);
-      allow delete: if false;
+      // Anyone with the link may delete the playlist (they can already remove every song); the page
+      // removes its songs first.
+      allow delete: if true;
 
       // Songs live inside their playlist; reading them needs the playlist id from the link.
       // The page saves exactly these fields (marked song-fields in index.html) plus addedAt.

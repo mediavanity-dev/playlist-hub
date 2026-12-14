@@ -1,6 +1,6 @@
 # Playlist Hub
 
-A shared playlist collector. Each playlist has its own private link; anyone with it pastes a song share link from Spotify, Apple Music, Amazon Music, YouTube Music, Tidal, Deezer, SoundCloud or Pandora or searches for it, and it's added to the group playlist. Typing the song in by hand is still there behind "Type it in yourself". The search suits the device (2026-12-14): iPhone, iPad and Mac search Apple's catalogue and a pick links straight to Apple Music; other devices search Deezer's open catalogue and a pick opens in YouTube Music (built into Android). Spotify and YouTube can't be searched from a web page without a developer key. Each falls back to the other. The iTunes search must never include `media=music`: with it Apple redirects iPhones into the Music app instead of answering. Under the list, Copy as text and Copy as CSV copy the whole list. (A section that opened each song in your chosen music app was removed on 2026-12-14 at the user's request; it is in git history before that date.)
+A shared playlist collector. Each playlist has its own private link; anyone with it pastes a song share link from Spotify, Apple Music, Amazon Music, YouTube Music, Tidal, Deezer, SoundCloud or Pandora or searches for it, and it's added to the group playlist. Typing the song in by hand is still there behind "Type it in yourself". The search suits the device (2026-12-14): iPhone, iPad and Mac search Apple's catalog and a pick links straight to Apple Music; other devices search Deezer's open catalog and a pick opens in YouTube Music (built into Android). Spotify and YouTube can't be searched from a web page without a developer key. Each falls back to the other. The iTunes search must never include `media=music`: with it Apple redirects iPhones into the Music app instead of answering. Under the list, Copy as text and Copy as CSV copy the whole list. (A section that opened each song in your chosen music app was removed on 2026-12-14 at the user's request; it is in git history before that date.)
 
 ## Stack
 
@@ -58,7 +58,7 @@ The Firebase web config is meant to be public, so it's fine in a public repo. Th
 
 Amazon Music links hold only codes (`albums/<album>?trackAsin=<track>&ref=dm_sh_…`), also when shared to
 Messages, and Amazon's page is an empty app shell ("Tuning in") for everyone except the link-preview bots it
-recognises (checked 2026-12-14). The reader doesn't pretend to be one of those bots. song.link's API, which mapped
+recognizes (checked 2026-12-14). The reader doesn't pretend to be one of those bots. song.link's API, which mapped
 these codes, stopped giving keys and was retired on 2026-07-31. So the page says the link holds no song name and
 waits in the song box; typing the title looks up the artist (iTunes and Deezer search).
 

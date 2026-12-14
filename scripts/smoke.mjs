@@ -31,6 +31,7 @@ const config = readFileSync(new URL('config.js', ROOT), 'utf8');
 const saved = [...((html.match(/const song=\{(.*?)\}; \/\*song-fields/) || [, ''])[1]).split(',').map((k) => (k.match(/^([a-zA-Z]\w*)(?=:|$)/) || [])[1]).filter(Boolean), 'addedAt'];
 const allowed = (rules.match(/match \/songs\/[\s\S]*?hasOnly\(\[([^\]]*)\]/) || [, ''])[1].match(/'(\w+)'/g)?.map((k) => k.slice(1, -1)) || [];
 check(saved.length > 5 && saved.sort().join() === allowed.sort().join(), `Firestore rules allow exactly the song fields the page saves (${saved.join(', ')})`);
+check(/match \/playlists\/\{pid\}[\s\S]*?allow delete: if true;/.test(rules), 'Firestore rules let a playlist be deleted');
 check(/projectId:\s*"[\w-]+"/.test(config) && !/PASTE/.test(config), 'config.js holds the live Firebase config');
 
 const server = await serve(PORT);
@@ -101,7 +102,7 @@ try {
   await p.waitForFunction(() => document.querySelectorAll('#list li').length === 2);
   check(await p.textContent('#count') === '2 songs' && /2 songs from 1 person/.test(await p.textContent('#plSub')), 'count and "from 1 person" line');
 
-  // the same Spotify track again: warned, then cancelled
+  // the same Spotify track again: warned, then canceled
   await p.fill('#paste', 'https://open.spotify.com/track/003vvx7Niy0yvhvHt4a68B');
   await p.click('#addBtn');
   await p.waitForSelector('#songForm:not(.hide)');
@@ -186,12 +187,12 @@ try {
   await p.click('#cancelBtn');
   check(!(await p.isVisible('#odKey')) && (await p.textContent('.set')).indexOf('song.link') < 0, 'the retired song.link setting is gone');
 
-  // search: words go to a catalogue that suits the device
+  // search: words go to a catalog that suits the device
   await p.fill('#paste', 'dancing queen');
   await p.waitForSelector('#found [data-pick]', { timeout: 5000 }).catch(() => {});
   await p.evaluate(() => document.querySelector('.drop').scrollIntoView());
   await shot(p, '3-search');
-  check(/Dancing Queen[\s\S]*ABBA/.test(await p.textContent('#found')), 'on a non-Apple device typing searches the open catalogue (Deezer)');
+  check(/Dancing Queen[\s\S]*ABBA/.test(await p.textContent('#found')), 'on a non-Apple device typing searches the open catalog (Deezer)');
   await p.click('#found [data-pick="0"]');
   check(await p.inputValue('#fTitle') === 'Dancing Queen' && await p.inputValue('#fArtist') === 'ABBA' && await p.textContent('#fSvc') === 'YouTube Music', 'picking it fills the song, to open in YouTube Music');
   await p.click('#saveBtn');
@@ -205,7 +206,7 @@ try {
   await p.fill('#paste', 'brightside');
   await p.press('#paste', 'Enter');
   await p.waitForSelector('#found [data-pick]', { timeout: 5000 }).catch(() => {});
-  check(/itunes\.apple\.com/.test(asked[0] || '') && !/media=music/.test(asked[0] || ''), 'on an iPhone it searches Apple\'s catalogue first (without media=music)');
+  check(/itunes\.apple\.com/.test(asked[0] || '') && !/media=music/.test(asked[0] || ''), 'on an iPhone it searches Apple\'s catalog first (without media=music)');
   await p.click('#found [data-pick="0"]');
   check(await p.textContent('#fSvc') === 'Apple Music' && /^Already on the list/.test(await p.textContent('#dupe')), 'an Apple pick links to Apple Music, and a song already there is flagged');
   await p.click('#cancelBtn');
@@ -215,7 +216,7 @@ try {
   await p.fill('#paste', 'brightside');
   await p.press('#paste', 'Enter');
   await p.waitForSelector('#found [data-pick]', { timeout: 15000 }).catch(() => {});
-  check(/Mr\. Brightside/.test(await p.textContent('#found')), 'if the open catalogue is down, Apple\'s is used instead');
+  check(/Mr\. Brightside/.test(await p.textContent('#found')), 'if the open catalog is down, Apple\'s is used instead');
   await p.fill('#paste', 'qqqzzz nothing');
   await p.press('#paste', 'Enter');
   await p.waitForFunction(() => /Nothing found/.test(document.querySelector('#foundMsg').textContent), null, { timeout: 15000 }).catch(() => {});
@@ -239,6 +240,37 @@ try {
   await p.goto(BASE + 'index.html');
   await p.waitForFunction(() => document.querySelector('#plName')?.textContent === 'Saturday Night');
   check(await p.evaluate(() => location.hash) === plHash, 'the bare address opens the last playlist used on this device');
+
+  // deleting: "Remove from this device" only forgets it here; "Delete for everyone" takes two taps
+  await p.click('#newBtn');
+  await p.fill('#newName', 'Throwaway');
+  await p.press('#newName', 'Enter');
+  await p.waitForFunction(() => document.querySelector('#plName')?.textContent === 'Throwaway');
+  const throwHash = await p.evaluate(() => location.hash);
+  await p.click('#typeBtn');
+  await p.fill('#fTitle', 'Temporary Song');
+  await p.fill('#fArtist', 'Nobody');
+  await p.click('#saveBtn');
+  await p.waitForFunction(() => document.querySelectorAll('#list li').length === 1);
+  await p.click('#delBtn');
+  check(/Delete "Throwaway"\?/.test(await p.textContent('#delQ')) && await p.isVisible('#delHere') && await p.isVisible('#delAll'), 'Delete asks: remove from this device, or delete for everyone');
+  await p.click('#delHere');
+  await p.waitForFunction(() => document.querySelector('#plName')?.textContent === 'Saturday Night');
+  check(!(await p.evaluate(() => JSON.parse(localStorage.getItem('pl.recent')).some((r) => r.name === 'Throwaway'))), 'Remove from this device drops it from the list here and opens the next playlist');
+  check(await p.evaluate(() => JSON.parse(localStorage.getItem('pl.playlists')).some((r) => r.name === 'Throwaway')), '...but the playlist itself still exists for others');
+  await p.goto(BASE + throwHash);
+  await p.waitForFunction(() => document.querySelector('#plName')?.textContent === 'Throwaway');
+  await p.click('#delBtn');
+  await p.click('#delAll');
+  check(await p.evaluate(() => JSON.parse(localStorage.getItem('pl.playlists')).some((r) => r.name === 'Throwaway')) && /Tap again/.test(await p.textContent('#delAll')), 'the first tap on Delete for everyone only asks to confirm');
+  await p.click('#delAll');
+  await p.waitForFunction(() => document.querySelector('#plName')?.textContent === 'Saturday Night');
+  check(await p.evaluate(() => !JSON.parse(localStorage.getItem('pl.playlists')).some((r) => r.name === 'Throwaway') && !JSON.parse(localStorage.getItem('pl.songs')).some((s) => s.title === 'Temporary Song')), 'the second tap deletes the playlist and its songs');
+  await p.goto(BASE + throwHash);
+  await p.waitForSelector('#badLink:not(.hide)');
+  check(/may have been deleted/.test(await p.textContent('#badLink')), 'its old link says it may have been deleted');
+  await p.goto(BASE + plHash);
+  await p.waitForFunction(() => document.querySelector('#plName')?.textContent === 'Saturday Night');
 
   check(await noSideScroll(), 'no sideways page scroll at phone width');
   // Firebase configured but its code can't load (blocker, bad network): an error, never device-only saving
