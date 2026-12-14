@@ -49,6 +49,9 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px}
 .grid label{font-size:14px;margin:0 0 4px}
 .grid input{background:#fff;color:#141414;border-color:#ddd}
+.picks{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.picks:empty{display:none}
+.picks button{min-height:40px;padding:0 14px;font-size:14px;border-width:1.5px;color:#141414;background:#fff}
+.picks button:hover{background:#f1f1f1}
 .chip{display:inline-block;font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--deep);color:#fff}
 .fbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
 .fbar .go{background:var(--band);border-color:var(--band);color:var(--bandink)}
@@ -106,6 +109,7 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
             <div><label for="fArtist">Artist</label><input id="fArtist" maxlength="200"></div>
             <div><label for="fBy">Added by</label><input id="fBy" maxlength="60" placeholder="Your name"></div>
           </div>
+          <div class="picks" id="picks" aria-label="Pick the artist"></div>
           <div class="fbar">
             <button class="go" type="submit" id="saveBtn">Add to playlist</button>
             <button type="button" id="cancelBtn">Cancel</button>
@@ -258,6 +262,15 @@ function parse(raw){
 }
 
 async function getJSON(u){const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);try{const res=await fetch(u,{signal:c.signal});if(!res.ok)throw new Error(res.status);return await res.json()}finally{clearTimeout(t)}}
+async function artistsFor(title){
+  try{
+    const j=await getJSON('https://itunes.apple.com/search?media=music&entity=song&limit=25&term='+enc(title));
+    const n=s=>(s||'').toLowerCase().replace(/\(.*?\)|\[.*?\]|\s-\s.*$/g,'').replace(/[^a-z0-9]/g,'');
+    const want=n(title),seen=new Set(),out=[];
+    for(const t of j.results||[]){if(n(t.trackName)!==want||!t.artistName)continue;const k=t.artistName.toLowerCase();if(!seen.has(k)){seen.add(k);out.push(t.artistName)}if(out.length>=5)break}
+    return out;
+  }catch(e){return[]}
+}
 async function lookup(r){
   const key=LS.get('pl.odesli','');
   if(key&&r.url){try{
@@ -366,11 +379,12 @@ function openForm(statusText){
   $('#fSvc').textContent=(SVC[draft.service]||SVC.other).n;
   $('#fTitle').value=draft.title||'';$('#fArtist').value=draft.artist||'';
   $('#fBy').value=draft.addedBy||LS.get('pl.name','');
-  $('#status').textContent=statusText||'';$('#dupe').textContent='';
+  $('#status').textContent=statusText||'';$('#dupe').textContent='';$('#picks').innerHTML='';
   $('#saveBtn').textContent=editId?'Save changes':'Add to playlist';
 }
 function closeForm(){$('#songForm').classList.add('hide');draft=null;editId=null}
 $('#cancelBtn').addEventListener('click',closeForm);
+$('#picks').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;$('#fArtist').value=b.dataset.a;$('#picks').innerHTML='';$('#status').textContent='Got it. Check the details and add.';$('#saveBtn').focus()});
 $('#manualBtn').addEventListener('click',e=>{e.preventDefault();editId=null;draft={service:'manual',title:'',artist:'',url:'',key:''};openForm('Type the song and artist.');$('#fTitle').focus()});
 
 async function handlePaste(){
@@ -384,6 +398,12 @@ async function handlePaste(){
     const mine=draft;const got=await lookup(draft);if(draft!==mine)return;
     if(got){if(!$('#fTitle').value&&got.title)$('#fTitle').value=got.title;if(!$('#fArtist').value&&got.artist)$('#fArtist').value=got.artist;if(got.links)draft.links=got.links}
     $('#status').textContent=$('#fTitle').value&&$('#fArtist').value?'Got it. Check the details and add.':'Type the '+(!$('#fTitle').value?'song':'artist')+' to finish. This link only holds an ID.';
+    if($('#fTitle').value&&!$('#fArtist').value){
+      $('#status').textContent='Found the song. Looking for the artist…';
+      const opts=await artistsFor($('#fTitle').value);if(draft!==mine)return;
+      $('#picks').innerHTML=opts.map(a=>'<button type="button" data-a="'+esc(a)+'">'+esc(a)+'</button>').join('');
+      $('#status').textContent=opts.length?'Spotify links only share the song name. Tap the artist, or type it:':'Type the artist to finish. Spotify links only share the song name.';
+    }
   }
   ($('#fTitle').value?($('#fArtist').value?$('#saveBtn'):$('#fArtist')):$('#fTitle')).focus();
 }
