@@ -56,6 +56,7 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
 .fbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
 .fbar .go{background:var(--band);border-color:var(--band);color:var(--bandink)}
 #status{font-size:14px;color:#444}
+.form>.fbar:first-child:has(>.chip.hide):has(>#status:empty){display:none}
 .newpl{background:#fff;color:#141414;border-radius:22px;padding:18px;max-width:560px;box-shadow:0 10px 0 var(--bandink)}
 .newpl .dropin input{flex:1 1 220px;background:#fff;color:#141414;border-color:#ddd}
 </style>
@@ -108,9 +109,8 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
           <textarea id="paste" placeholder="https://open.spotify.com/track/…" autocomplete="off" spellcheck="false"></textarea>
           <button id="addBtn" type="button">Add</button>
         </div>
-        <p class="hint">Works with Spotify, Apple Music, Amazon Music, YouTube Music, Tidal, Deezer, SoundCloud and Pandora. Paste the whole share message if your app adds one, since it often names the song. No link? <a href="#" id="manualBtn" style="color:inherit;font-weight:700">Type a song in</a>.</p>
 
-        <form class="form hide" id="songForm">
+        <form class="form" id="songForm">
           <div class="fbar" style="margin:0 0 12px"><span class="chip" id="fSvc"></span><span id="status" role="status"></span></div>
           <div class="grid">
             <div><label for="fTitle">Song</label><input id="fTitle" required maxlength="200"></div>
@@ -119,7 +119,7 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
           </div>
           <div class="fbar">
             <button class="go" type="submit" id="saveBtn">Add to playlist</button>
-            <button type="button" id="cancelBtn">Cancel</button>
+            <button type="button" id="cancelBtn">Clear</button>
             <a class="btn hide" id="fOpen" href="#" target="_blank" rel="noopener">Open link</a>
             <span id="dupe" style="font-size:14px;font-weight:700"></span>
           </div>
@@ -176,8 +176,7 @@ ol.list{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
 </style>
 <section class="build" id="buildSec" hidden>
   <div class="w">
-    <h2>Build it in your app</h2>
-    <p>Pick your app. <b style="color:#fff">Add all</b> copies the list and opens TuneMyMusic, which builds the whole playlist for you. To go song by song instead, each button opens the song in your app; add it there, then tick it off. Ticks are saved only on this device.</p>
+    <h2>Open this playlist in your music app</h2>
     <div class="bctl">
       <label for="app" style="font-weight:700">My app</label>
       <select id="app"></select>
@@ -191,7 +190,6 @@ ol.list{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
     <div id="progTx" style="font-size:14px;color:#bdbdbd"></div>
     <textarea id="copyBox" class="hide" readonly aria-label="Text to copy"></textarea>
     <ul class="blist" id="blist"></ul>
-    <p style="margin-top:22px;font-size:14px">Soundiiz works the same way as TuneMyMusic if you prefer it: paste the text list or import the CSV.</p>
   </div>
 </section>
 
@@ -436,7 +434,7 @@ function renderSongs(){
   $('#empty').classList.toggle('hide',songs.length>0);
   $('#count').textContent=songs.length+(songs.length===1?' song':' songs');
   const who=new Set(songs.map(s=>s.addedBy).filter(Boolean)).size;
-  $('#plSub').textContent=songs.length?songs.length+(songs.length===1?' song':' songs')+(who?' from '+who+(who===1?' person':' people'):'')+'. Keep them coming.':'Paste a link from any music app to add the first song.';
+  $('#plSub').textContent=songs.length?songs.length+(songs.length===1?' song':' songs')+(who?' from '+who+(who===1?' person':' people'):'')+'. Keep them coming.':'Paste a share link or manually enter the artist and song name.';
   L.innerHTML=songs.map((s,i)=>{
     const link=safeUrl(s.url);
     return '<li data-id="'+esc(s.id)+'"><span class="n">'+(i+1)+'</span><div><b>'+esc(s.title)+'</b><span class="meta">'+esc(s.artist||'Unknown artist')+' · '+esc((SVC[s.service]||SVC.other).n)+(s.addedBy?' · added by '+esc(s.addedBy):'')+'</span></div><div class="acts">'+(link?'<a class="btn" href="'+esc(link)+'" target="_blank" rel="noopener">Open</a>':'')+'<button type="button" data-edit>Edit</button><button type="button" class="del" data-del>Remove</button></div></li>';
@@ -452,18 +450,17 @@ $('#list').addEventListener('click',async e=>{
 });
 
 function openForm(statusText){
-  $('#songForm').classList.remove('hide');
-  $('#fSvc').textContent=(SVC[draft.service]||SVC.other).n;
+  $('#fSvc').textContent=(SVC[draft.service]||SVC.other).n;$('#fSvc').classList.toggle('hide',draft.service==='manual');
   $('#fTitle').value=draft.title||'';$('#fArtist').value=draft.artist||'';
   $('#fBy').value=draft.addedBy||LS.get('pl.name','');
   $('#status').textContent=statusText||'';$('#dupe').textContent='';$('#picks').innerHTML='';
   $('#saveBtn').textContent=editId?'Save changes':'Add to playlist';
   const ol=safeUrl(draft.url);$('#fOpen').classList.toggle('hide',!ol);if(ol)$('#fOpen').href=ol;
 }
-function closeForm(){$('#songForm').classList.add('hide');draft=null;editId=null}
+// The song and artist boxes are always there: empty, they are a typed-in song; a pasted link fills them.
+function closeForm(){editId=null;draft={service:'manual',title:'',artist:'',url:'',key:''};$('#dupe').dataset.ok='';openForm('')}
 $('#cancelBtn').addEventListener('click',closeForm);
 $('#picks').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;$('#fArtist').value=b.dataset.a;$('#picks').innerHTML='';$('#status').textContent='Got it. Check the details and add.';$('#saveBtn').focus()});
-$('#manualBtn').addEventListener('click',e=>{e.preventDefault();editId=null;draft={service:'manual',title:'',artist:'',url:'',key:''};openForm('Type the song and artist.');$('#fTitle').focus()});
 
 // Fills the artist when one artist has a song by this title, otherwise offers the likely ones to tap.
 // Returns false if the form moved on to another song meanwhile.
@@ -480,7 +477,7 @@ async function suggestArtists(mine){
   $('#picks').innerHTML=opts.map(a=>'<button type="button" data-a="'+esc(a)+'">'+esc(a)+'</button>').join('');
   return true;
 }
-// Typing a song name by hand (Amazon links, "Type a song in") looks the artist up too.
+// Typing a song name by hand (no link, or an Amazon link) looks the artist up too.
 $('#fTitle').addEventListener('change',()=>{
   if(!draft||!$('#fTitle').value.trim()||$('#fArtist').value.trim())return;
   $('#status').textContent='Looking for the artist…';suggestArtists(draft);
@@ -560,6 +557,7 @@ $('#addAll').addEventListener('click',()=>{
 $('#copyTxt').addEventListener('click',()=>copy(songs.map(s=>(s.artist?s.artist+' - ':'')+s.title).join('\n'),'List'));
 $('#copyCsv').addEventListener('click',()=>copy(['Title,Artist,Added by,Link',...songs.map(s=>[s.title,s.artist,s.addedBy,s.url].map(q).join(','))].join('\n'),'CSV'));
 
+closeForm();
 /* start */
 function setMode(t){$('#mode').textContent=t}
 async function start(){

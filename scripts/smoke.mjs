@@ -67,6 +67,10 @@ try {
   await p.waitForFunction(() => document.querySelector('#plName')?.textContent === 'Saturday Party');
   const plHash = await p.evaluate(() => location.hash);
   check(/^#p-[a-z0-9]{22}$/.test(plHash), `new playlist opens with its own long private link (${plHash})`);
+  check(await p.textContent('#plSub') === 'Paste a share link or manually enter the artist and song name.', 'empty playlist: "Paste a share link or manually enter the artist and song name."');
+  check(await p.isVisible('#fTitle') && await p.isVisible('#fArtist') && !(await p.isVisible('#fSvc')), 'song and artist boxes are there from the start, nothing to tap');
+  check(!(await p.$('.drop .hint')) && !(await p.$('#manualBtn')), 'no text under the paste box');
+  check(await p.textContent('#buildSec h2') === 'Open this playlist in your music app' && !(await p.$('#buildSec h2 + p')) && !/Soundiiz|Pick your app/.test(await p.textContent('#buildSec')), 'music app section: new title, no text under it, no Soundiiz line');
 
   // a Spotify share text: title and artist come from the text, no lookup needed
   await p.fill('#paste', 'Mr. Brightside by The Killers https://open.spotify.com/track/003vvx7Niy0yvhvHt4a68B?si=abc');
@@ -75,8 +79,9 @@ try {
   check(await p.textContent('#fSvc') === 'Spotify' && await p.inputValue('#fTitle') === 'Mr. Brightside' && await p.inputValue('#fArtist') === 'The Killers', 'Spotify share text fills service, title and artist');
   await p.fill('#fBy', 'Sam');
   await p.click('#saveBtn');
-  await p.waitForSelector('#songForm.hide', { state: 'attached' });
+  await p.waitForFunction(() => document.querySelectorAll('#list li').length === 1);
   check((await titles()).join('|') === 'Mr. Brightside', 'song added to the list');
+  check(await p.isVisible('#fTitle') && await p.inputValue('#fTitle') === '' && await p.inputValue('#paste') === '', 'after adding, the boxes stay open and empty for the next song');
 
   // SoundCloud: artist and title from the URL path
   await p.fill('#paste', 'https://soundcloud.com/odesza/a-moment-apart');
@@ -96,7 +101,6 @@ try {
   await p.click('#cancelBtn');
 
   // typed in by hand, with HTML in the title
-  await p.click('#manualBtn');
   await p.fill('#fTitle', '<img src=x onerror="window.__xss=1">Song');
   await p.fill('#fArtist', 'Nobody');
   await p.click('#saveBtn');
