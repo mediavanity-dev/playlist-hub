@@ -12,8 +12,7 @@ A shared playlist collector. Each playlist has its own private link; anyone with
 - `worker/`: the link reader on Cloudflare (`playlist-hub.mediavanity.workers.dev/resolve?url=…`). It opens a
   shared link on the server and reads the song and artist from the page, which a browser can't do for Spotify,
   Tidal, Deezer, SoundCloud or short links. `resolve.js` is copied from Song League (`DEV_SongLeague/worker/`)
-  with Tidal/Deezer/SoundCloud title patterns added; keep the two in step. Amazon Music pages carry no song
-  name, so Amazon links are typed in. If the reader is down, the page falls back to its old in-browser lookups.
+  with Tidal/Deezer/SoundCloud title patterns added; keep the two in step. Amazon Music links can't be read (see below). If the reader is down, the page falls back to its old in-browser lookups.
 - `scripts/`: local server, smoke test, rules publisher; `tests/`: the link reader's parsers
 
 The page never quietly saves "on this device only" while Firebase is configured: if the shared list can't load
@@ -53,11 +52,13 @@ ey don't deploy from this repo).
 
 The Firebase web config is meant to be public, so it's fine in a public repo. The rules above are what protect the data.
 
-## Optional: song.link key
+## Amazon Music links
 
-Rarely needed now that the link reader handles most services. With a key from developers@song.link pasted
-under **Settings**, the in-browser fallback also fills Amazon links. song.link refuses requests without a key
-(checked 2026-12-14). The key is stored only in your browser.
+Amazon Music links hold only codes (`albums/<album>?trackAsin=<track>&ref=dm_sh_…`), also when shared to
+Messages, and Amazon's page is an empty app shell ("Tuning in") for everyone except the link-preview bots it
+recognises (checked 2026-12-14). The reader doesn't pretend to be one of those bots. song.link's API, which mapped
+these codes, stopped giving keys and was retired on 2026-07-31. So the page says the link holds no song name and
+waits in the song box; typing the title looks up the artist (iTunes and Deezer search).
 
 ## Privacy note
 

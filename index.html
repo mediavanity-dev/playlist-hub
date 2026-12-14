@@ -210,10 +210,7 @@ ol.list{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
       <summary>Settings</summary>
       <label for="myName">Your name (shown as "added by")</label>
       <input id="myName" maxlength="60" placeholder="e.g. Sam">
-      <label for="odKey">song.link API key (optional)</label>
-      <input id="odKey" placeholder="Paste key from developers@song.link" autocomplete="off">
-      <p>With a key, a pasted link fills in the song, the artist and its links on every app. Without a key, Apple Music, Spotify, YouTube and Deezer links are still looked up through those services' free public lookups.</p>
-      <p>Both settings stay on this device.</p>
+      <p>Your name stays on this device.</p>
     </details>
   </div>
 </section>
@@ -308,6 +305,10 @@ let lastDiag='';
 const RESOLVER='https://playlist-hub.mediavanity.workers.dev/resolve';
 const cleanTitle=s=>String(s||'').replace(/\s*[([](\d{4}\s+)?(official|lyric|lyrics|audio|video|visualizer|music video|hd|4k|remaster(ed)?( \d{4})?|live)[^)\]]*[)\]]/gi,'').replace(/\s*\|\s*(official|lyric).*$/i,'').replace(/\s+/g,' ').trim();
 async function lookup(r){
+  // Amazon Music links (and the messages Amazon shares) hold only album/track codes, and Amazon's page is an
+  // empty app shell for everyone but preview bots it knows; song.link's API, the one service that mapped
+  // them, closed in 2026. So Amazon songs are typed in.
+  if(r.service==='amazon')return null;
   const viaWorker=await getJSON(RESOLVER+'?url='+enc(r.url)).catch(()=>null);
   const g=viaWorker&&viaWorker.guess;
   if(g&&g.title&&!/^(amazon( music)?|spotify|tidal|deezer|soundcloud|youtube( music)?|pandora|apple music|music)$/i.test(g.title.trim())){
@@ -319,13 +320,6 @@ async function lookup(r){
   return lookupInBrowser(r);
 }
 async function lookupInBrowser(r){
-  const key=LS.get('pl.odesli','');
-  if(key&&r.url){try{
-    const j=await getJSON('https://api.song.link/v1-alpha.1/links?userCountry=US&key='+enc(key)+'&url='+enc(r.url));
-    const e=(j.entitiesByUniqueId||{})[j.entityUniqueId]||{},links={};
-    for(const[k,v]of Object.entries(j.linksByPlatform||{}))if(safeUrl(v.url))links[k]=v.url;
-    return{title:e.title,artist:e.artistName,links};
-  }catch(e){}}
   try{
     if(r.service==='apple'&&r.id){const t=(await getAny('https://itunes.apple.com/lookup?id='+enc(r.id))).results?.[0];if(t)return{title:t.trackName||t.collectionName,artist:t.artistName}}
     if(r.service==='spotify'&&r.url){const j=await getJSON('https://open.spotify.com/oembed?url='+enc(r.url));if(j.title)return{title:j.title}}
@@ -370,9 +364,7 @@ const toastEl=$('#toast');let tt;
 function toast(m){toastEl.textContent=m;toastEl.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>toastEl.classList.remove('on'),2600)}
 
 $('#myName').value=LS.get('pl.name','');
-$('#odKey').value=LS.get('pl.odesli','');
 $('#myName').addEventListener('input',e=>LS.set('pl.name',e.target.value.trim()));
-$('#odKey').addEventListener('input',e=>LS.set('pl.odesli',e.target.value.trim()));
 
 /* playlists opened on this device, newest first, for the picker */
 const recent=()=>LS.get('pl.recent',[]);
@@ -473,6 +465,26 @@ $('#cancelBtn').addEventListener('click',closeForm);
 $('#picks').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;$('#fArtist').value=b.dataset.a;$('#picks').innerHTML='';$('#status').textContent='Got it. Check the details and add.';$('#saveBtn').focus()});
 $('#manualBtn').addEventListener('click',e=>{e.preventDefault();editId=null;draft={service:'manual',title:'',artist:'',url:'',key:''};openForm('Type the song and artist.');$('#fTitle').focus()});
 
+// Fills the artist when one artist has a song by this title, otherwise offers the likely ones to tap.
+// Returns false if the form moved on to another song meanwhile.
+async function suggestArtists(mine){
+  const r=await artistsFor($('#fTitle').value);if(draft!==mine)return false;
+  if($('#fArtist').value.trim())return true;
+  let opts=[...r.exact,...r.loose].slice(0,5);
+  if(r.exact.length===1){
+    $('#fArtist').value=r.exact[0];opts=r.loose.slice(0,4);
+    $('#status').textContent='Got it. Check the details and add.'+(opts.length?' Wrong artist? Tap another below.':'');
+  }else{
+    $('#status').textContent=opts.length?'Several artists have a song by this name. Tap the right one under Artist, or type it:':'Type the artist to finish. No match found for that title.';
+  }
+  $('#picks').innerHTML=opts.map(a=>'<button type="button" data-a="'+esc(a)+'">'+esc(a)+'</button>').join('');
+  return true;
+}
+// Typing a song name by hand (Amazon links, "Type a song in") looks the artist up too.
+$('#fTitle').addEventListener('change',()=>{
+  if(!draft||!$('#fTitle').value.trim()||$('#fArtist').value.trim())return;
+  $('#status').textContent='Looking for the artist…';suggestArtists(draft);
+});
 async function handlePaste(){
   const raw=$('#paste').value;if(!raw.trim())return;
   editId=null;draft=parse(raw);
@@ -483,19 +495,8 @@ async function handlePaste(){
   if(!(draft.title&&draft.artist)&&draft.url){
     const mine=draft;const got=await lookup(draft);if(draft!==mine)return;
     if(got){if(!$('#fTitle').value&&got.title)$('#fTitle').value=got.title;if(!$('#fArtist').value&&got.artist)$('#fArtist').value=got.artist;if(got.links)draft.links=got.links}
-    $('#status').textContent=$('#fTitle').value&&$('#fArtist').value?'Got it. Check the details and add.':!$('#fTitle').value?(draft.service==='amazon'&&!LS.get('pl.odesli','')?'Amazon Music links only hold a code, not the song name. Tap Open link to check it, then type the song and artist. (A song.link key in Settings fills these in.)':'Type the song and artist. The '+(SVC[draft.service]||SVC.other).n+' lookup didn\'t answer. Tap Open link to check the song.'):'Type the artist to finish.';
-    if($('#fTitle').value&&!$('#fArtist').value){
-      $('#status').textContent='Found the song. Looking for the artist…';
-      const r=await artistsFor($('#fTitle').value);if(draft!==mine)return;
-      let opts=[...r.exact,...r.loose].slice(0,5);
-      if(r.exact.length===1&&!$('#fArtist').value){
-        $('#fArtist').value=r.exact[0];opts=r.loose.slice(0,4);
-        $('#status').textContent='Got it. Check the details and add.'+(opts.length?' Wrong artist? Tap another below.':'');
-      }else{
-        $('#status').textContent=opts.length?'Several artists have a song by this name. Tap the right one under Artist, or type it:':'Type the artist to finish. No match found for that title ('+lastDiag+').';
-      }
-      $('#picks').innerHTML=opts.map(a=>'<button type="button" data-a="'+esc(a)+'">'+esc(a)+'</button>').join('');
-    }
+    $('#status').textContent=$('#fTitle').value&&$('#fArtist').value?'Got it. Check the details and add.':!$('#fTitle').value?(draft.service==='amazon'?"Amazon Music links don't include the song name. Type the song below; the artist is found for you. Not sure which song? Tap Open link.":'Type the song and artist. The '+(SVC[draft.service]||SVC.other).n+' lookup didn\'t answer. Tap Open link to check the song.'):'Type the artist to finish.';
+    if($('#fTitle').value&&!$('#fArtist').value){$('#status').textContent='Found the song. Looking for the artist…';if(!await suggestArtists(mine))return}
   }
   if(!known){const t=twinOf($('#fTitle').value,$('#fArtist').value);if(t)$('#dupe').textContent='Already on the list from '+(SVC[t.service]||SVC.other).n+(t.addedBy?' (added by '+t.addedBy+')':'');}
   ($('#fTitle').value?($('#fArtist').value?$('#saveBtn'):$('#fArtist')):$('#fTitle')).focus();

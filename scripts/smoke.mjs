@@ -46,6 +46,7 @@ try {
       if (/7qiZfU4dY1lWllzX7mPBI3/.test(link)) return r.fulfill({ json: { service: 'spotify', guess: { title: 'Shape of You', artist: 'Ed Sheeran' }, results: [{ title: 'Shape of You', artist: 'Ed Sheeran', appleUrl: 'https://music.apple.com/us/album/x/1193701079?i=1193701392' }] }, headers: { 'access-control-allow-origin': '*' } });
       return r.fulfill({ status: 502, json: { error: 'down' }, headers: { 'access-control-allow-origin': '*' } });
     }
+    if (u.startsWith('https://itunes.apple.com/search')) return r.fulfill({ json: { results: /Brightside/i.test(decodeURIComponent(u)) ? [{ trackName: 'Mr. Brightside', artistName: 'The Killers' }] : [] }, headers: { 'access-control-allow-origin': '*' } });
     if (u.startsWith('https://www.youtube.com/oembed')) return r.fulfill({ json: { title: 'The Killers - Mr. Brightside (Official Music Video)', author_name: 'TheKillersVEVO' }, headers: { 'access-control-allow-origin': '*' } });
     return u.startsWith(BASE) ? r.continue() : r.abort();
   });
@@ -168,6 +169,19 @@ try {
   check(await p.inputValue('#fTitle') === 'Mr. Brightside' && await p.inputValue('#fArtist') === 'The Killers', `YouTube title loses "(Official Music Video)" (${await p.inputValue('#fTitle')})`);
   check(/Already on the list from Spotify/.test(await p.textContent('#dupe')), 'the same song from another app is flagged');
   await p.click('#cancelBtn');
+
+  // Amazon: a real shared link holds only codes; it says so, and typing the title finds the artist
+  await p.fill('#paste', 'https://music.amazon.com/albums/B0HN1X3QTF?do=play&trackAsin=B0HN1Q6VGQ&ts=1797283865&ref=dm_sh_mNqdu6uepPcek7QnRKuZQpf5u&referrer=dm_sh_messages');
+  await p.click('#addBtn');
+  await p.waitForFunction(() => /Amazon Music links don't include/.test(document.querySelector('#status').textContent), null, { timeout: 5000 }).catch(() => {});
+  check(await p.inputValue('#fTitle') === '' && /Amazon Music links don't include the song name/.test(await p.textContent('#status')) && await p.isVisible('#fOpen'), 'an Amazon link says it holds no song name, with Open link');
+  check(await p.evaluate(() => document.activeElement?.id) === 'fTitle', 'the cursor waits in the song box');
+  await p.fill('#fTitle', 'Mr. Brightside');
+  await p.click('#fBy');
+  await p.waitForFunction(() => document.querySelector('#fArtist').value, null, { timeout: 5000 }).catch(() => {});
+  check(await p.inputValue('#fArtist') === 'The Killers', 'typing the title fills the artist');
+  await p.click('#cancelBtn');
+  check(!(await p.isVisible('#odKey')) && (await p.textContent('.set')).indexOf('song.link') < 0, 'the retired song.link setting is gone');
 
   // Share link copies this playlist's link
   await p.evaluate(() => { navigator.share = async (d) => { window.__shared = d; }; });
