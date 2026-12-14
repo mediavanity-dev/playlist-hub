@@ -1,6 +1,6 @@
 # Playlist Hub
 
-A shared playlist collector. Each playlist has its own private link; anyone with it pastes a song share link from Spotify, Apple Music, Amazon Music, YouTube Music, Tidal, Deezer, SoundCloud or Pandora (or types the song and artist), and it's added to the group playlist. Under the list, Copy as text and Copy as CSV copy the whole list. (A section that opened each song in your chosen music app was removed on 2026-12-14 at the user's request; it is in git history before that date.)
+A shared playlist collector. Each playlist has its own private link; anyone with it pastes a song share link from Spotify, Apple Music, Amazon Music, YouTube Music, Tidal, Deezer, SoundCloud or Pandora or searches for it, and it's added to the group playlist. Typing the song in by hand is still there behind "Type it in yourself". The search suits the device (2026-12-14): iPhone, iPad and Mac search Apple's catalogue and a pick links straight to Apple Music; other devices search Deezer's open catalogue and a pick opens in YouTube Music (built into Android). Spotify and YouTube can't be searched from a web page without a developer key. Each falls back to the other. The iTunes search must never include `media=music`: with it Apple redirects iPhones into the Music app instead of answering. Under the list, Copy as text and Copy as CSV copy the whole list. (A section that opened each song in your chosen music app was removed on 2026-12-14 at the user's request; it is in git history before that date.)
 
 ## Stack
 

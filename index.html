@@ -57,6 +57,13 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
 .fbar .go{background:var(--band);border-color:var(--band);color:var(--bandink)}
 #status{font-size:14px;color:#444}
 .form>.fbar:first-child:has(>.chip.hide):has(>#status:empty){display:none}
+.foundmsg{font-size:14px;color:#444;margin:10px 0 0}.foundmsg:empty{display:none}
+.found{list-style:none;margin:8px 0 0;padding:0}.found:empty{display:none}
+.found li{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #eee}
+.found img,.found .noart{width:48px;height:48px;border-radius:8px;background:#eee;object-fit:cover}
+.found b{display:block;overflow-wrap:anywhere;line-height:1.25}.found .meta{font-size:14px;color:#555;overflow-wrap:anywhere}
+.found button{min-height:40px;padding:0 14px;font-size:14px;background:#141414;color:#fff;border-color:#141414}
+.typebtn{min-height:36px;margin-top:8px;padding:0 4px;border:0;font-size:14px;font-weight:600;text-decoration:underline;color:#444}
 .newpl{background:#fff;color:#141414;border-radius:22px;padding:18px;max-width:560px;box-shadow:0 10px 0 var(--bandink)}
 .newpl .dropin input{flex:1 1 220px;background:#fff;color:#141414;border-color:#ddd}
 </style>
@@ -79,7 +86,7 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
       <div class="hero"><div>
       <h1 id="startH" style="font-size:clamp(32px,7vw,60px);margin-bottom:12px">Start a group playlist</h1>
       <p id="badLink" class="hide" style="margin:0 0 12px;font-size:17px;font-weight:700;max-width:52ch">That link doesn't open a playlist. Ask for the link again (all of it, including the part after #), or start a new one here.</p>
-      <p style="margin:0 0 18px;font-size:17px;max-width:52ch">Give it a name, then share its link. Only people with the link can see it, and anyone with it can paste a song link from their own music app.</p>
+      <p style="margin:0 0 18px;font-size:17px;max-width:52ch">Give it a name, then share its link. Only people with the link can see it, and anyone with it can add songs: paste a link from their own music app, or search.</p>
       </div><svg class="rec" viewBox="0 0 200 200" aria-hidden="true"><use href="#rec"/></svg></div>
       <form class="newpl" id="newForm">
         <label for="newName" style="font-weight:700;display:block;margin-bottom:8px">Playlist name</label>
@@ -104,13 +111,16 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
       </div><svg class="rec" viewBox="0 0 200 200" aria-hidden="true"><use href="#rec"/></svg></div>
 
       <div class="drop">
-        <label for="paste">Paste a song link</label>
+        <label for="paste">Paste a song link, or search</label>
         <div class="dropin">
-          <textarea id="paste" placeholder="https://open.spotify.com/track/…" autocomplete="off" spellcheck="false"></textarea>
-          <button id="addBtn" type="button">Add</button>
+          <textarea id="paste" placeholder="Link, or song and artist" autocomplete="off" spellcheck="false" enterkeyhint="search"></textarea>
+          <button id="addBtn" type="button">Find</button>
         </div>
+        <p class="foundmsg" id="foundMsg" role="status"></p>
+        <ol class="found" id="found" aria-label="Songs found"></ol>
+        <button type="button" class="typebtn" id="typeBtn">Type it in yourself</button>
 
-        <form class="form" id="songForm">
+        <form class="form hide" id="songForm">
           <div class="fbar" style="margin:0 0 12px"><span class="chip" id="fSvc"></span><span id="status" role="status"></span></div>
           <div class="grid">
             <div><label for="fTitle">Song</label><input id="fTitle" required maxlength="200"></div>
@@ -119,7 +129,7 @@ input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--
           </div>
           <div class="fbar">
             <button class="go" type="submit" id="saveBtn">Add to playlist</button>
-            <button type="button" id="cancelBtn">Clear</button>
+            <button type="button" id="cancelBtn">Cancel</button>
             <a class="btn hide" id="fOpen" href="#" target="_blank" rel="noopener">Open link</a>
             <span id="dupe" style="font-size:14px;font-weight:700"></span>
           </div>
@@ -151,7 +161,7 @@ ol.list{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
   <div class="w">
     <div class="sh"><h2>The list</h2><span class="count" id="count"></span></div>
     <ol class="list" id="list"></ol>
-    <div class="empty hide" id="empty">No songs yet. Paste the first link above.</div>
+    <div class="empty hide" id="empty">No songs yet. Paste a link or search above to add the first one.</div>
     <div class="copyrow" id="copyRow"><button type="button" id="copyTxt">Copy as text</button><button type="button" id="copyCsv">Copy as CSV</button></div>
     <textarea id="copyBox" class="hide" readonly aria-label="Text to copy"></textarea>
   </div>
@@ -398,7 +408,7 @@ function renderSongs(){
   $('#empty').classList.toggle('hide',songs.length>0);$('#copyRow').classList.toggle('hide',!songs.length);
   $('#count').textContent=songs.length+(songs.length===1?' song':' songs');
   const who=new Set(songs.map(s=>s.addedBy).filter(Boolean)).size;
-  $('#plSub').textContent=songs.length?songs.length+(songs.length===1?' song':' songs')+(who?' from '+who+(who===1?' person':' people'):'')+'. Keep them coming.':'Paste a share link or manually enter the artist and song name.';
+  $('#plSub').textContent=songs.length?songs.length+(songs.length===1?' song':' songs')+(who?' from '+who+(who===1?' person':' people'):'')+'. Keep them coming.':'Paste a share link or search for a song.';
   L.innerHTML=songs.map((s,i)=>{
     const link=safeUrl(s.url);
     return '<li data-id="'+esc(s.id)+'"><span class="n">'+(i+1)+'</span><div><b>'+esc(s.title)+'</b><span class="meta">'+esc(s.artist||'Unknown artist')+' · '+esc((SVC[s.service]||SVC.other).n)+(s.addedBy?' · added by '+esc(s.addedBy):'')+'</span></div><div class="acts">'+(link?'<a class="btn" href="'+esc(link)+'" target="_blank" rel="noopener">Open</a>':'')+'<button type="button" data-edit>Edit</button><button type="button" class="del" data-del>Remove</button></div></li>';
@@ -413,6 +423,7 @@ $('#list').addEventListener('click',async e=>{
 });
 
 function openForm(statusText){
+  $('#songForm').classList.remove('hide');$('#typeBtn').classList.add('hide');
   $('#fSvc').textContent=(SVC[draft.service]||SVC.other).n;$('#fSvc').classList.toggle('hide',draft.service==='manual');
   $('#fTitle').value=draft.title||'';$('#fArtist').value=draft.artist||'';
   $('#fBy').value=draft.addedBy||LS.get('pl.name','');
@@ -420,8 +431,11 @@ function openForm(statusText){
   $('#saveBtn').textContent=editId?'Save changes':'Add to playlist';
   const ol=safeUrl(draft.url);$('#fOpen').classList.toggle('hide',!ol);if(ol)$('#fOpen').href=ol;
 }
-// The song and artist boxes are always there: empty, they are a typed-in song; a pasted link fills them.
-function closeForm(){editId=null;draft={service:'manual',title:'',artist:'',url:'',key:''};$('#dupe').dataset.ok='';openForm('')}
+// The song and artist boxes open for a pasted link, a song picked from the search, an edit, or "Type it
+// in yourself"; otherwise only the paste-or-search box shows.
+function closeForm(){editId=null;draft={service:'manual',title:'',artist:'',url:'',key:''};$('#dupe').dataset.ok='';openForm('');
+  $('#songForm').classList.add('hide');$('#typeBtn').classList.remove('hide')}
+$('#typeBtn').addEventListener('click',()=>{closeForm();openForm('');$('#found').innerHTML='';$('#foundMsg').textContent='';$('#fTitle').focus()});
 $('#cancelBtn').addEventListener('click',closeForm);
 $('#picks').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;$('#fArtist').value=b.dataset.a;$('#picks').innerHTML='';$('#status').textContent='Got it. Check the details and add.';$('#saveBtn').focus()});
 
@@ -461,9 +475,53 @@ async function handlePaste(){
   if(!known){const t=twinOf($('#fTitle').value,$('#fArtist').value);if(t)$('#dupe').textContent='Already on the list from '+(SVC[t.service]||SVC.other).n+(t.addedBy?' (added by '+t.addedBy+')':'');}
   ($('#fTitle').value?($('#fArtist').value?$('#saveBtn'):$('#fArtist')):$('#fTitle')).focus();
 }
-$('#addBtn').addEventListener('click',handlePaste);
-$('#paste').addEventListener('paste',()=>setTimeout(handlePaste,0));
-$('#paste').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();handlePaste()}});
+/* search: one box takes a link (read as before) or words (searched in a catalogue). The catalogue suits the
+   device: iPhone, iPad and Mac search Apple's (a pick links straight to the song in Apple Music, their built-in
+   app); other devices search Deezer's open catalogue and a pick opens in YouTube Music (built into Android).
+   Spotify and YouTube can't be searched from a web page without a developer key. If the device's catalogue
+   doesn't answer, the other one is used. */
+const appleDevice=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent));
+async function findApple(term){
+  // No media=music: with it Apple answers iPhones with a redirect into the Music app instead of results.
+  const j=await getAny('https://itunes.apple.com/search?entity=song&limit=8&term='+enc(term));
+  return (j.results||[]).filter(t=>t.kind==='song'&&t.trackName).map(t=>{const appleUrl=safeUrl(String(t.trackViewUrl||'').replace(/[?&]uo=\d+/,''));
+    return{title:t.trackName,artist:t.artistName||'',album:t.collectionName||'',art:safeUrl(t.artworkUrl100||''),service:'apple',url:appleUrl,key:t.trackId?'apple:'+t.trackId:appleUrl,links:appleUrl?{appleMusic:appleUrl}:{}}});
+}
+async function findOpen(term){
+  const j=await jsonp('https://api.deezer.com/search?output=jsonp&limit=8&q='+enc(term));
+  return (j.data||[]).filter(t=>t.title).map(t=>{const artist=(t.artist&&t.artist.name)||'',q=t.title+' '+artist;
+    return{title:t.title,artist,album:(t.album&&t.album.title)||'',art:safeUrl((t.album&&t.album.cover_small)||''),service:'youtube',url:SVC.youtube.s(q.trim()),key:'search:'+norm(t.title)+':'+norm(artist),links:{}}});
+}
+async function findSongs(term){
+  const order=appleDevice()?[findApple,findOpen]:[findOpen,findApple];
+  let last=null;
+  for(const f of order){try{return await f(term)}catch(e){last=e}}
+  throw last;
+}
+let found=[],findRun=0,findTimer=0;
+async function find(){
+  const raw=$('#paste').value.trim();
+  const term=raw.replace(/\s+by\s+/i,' ').replace(/\s+/g,' ');
+  if(term.length<2){$('#found').innerHTML='';$('#foundMsg').textContent='';return}
+  const run=++findRun;$('#foundMsg').textContent='Searching…';
+  try{found=await findSongs(term)}catch(e){found=null}
+  if(run!==findRun)return;
+  $('#foundMsg').textContent=found===null?"Search isn't answering right now. Paste a link, or type the song in yourself.":found.length?'Tap Add on the right one:':'Nothing found. Try the song and artist, paste a link, or type it in yourself.';
+  $('#found').innerHTML=(found||[]).map((t,i)=>'<li>'+(t.art?'<img src="'+esc(t.art)+'" alt="" loading="lazy">':'<span class="noart"></span>')+'<div><b>'+esc(t.title)+'</b><span class="meta">'+esc(t.artist)+(t.album?' · '+esc(t.album):'')+'</span></div><button type="button" data-pick="'+i+'" aria-label="Add '+esc(t.title)+' by '+esc(t.artist)+'">Add</button></li>').join('');
+}
+$('#found').addEventListener('click',e=>{
+  const b=e.target.closest('[data-pick]');if(!b)return;const t=(found||[])[+b.dataset.pick];if(!t)return;
+  editId=null;draft={service:t.service,title:t.title,artist:t.artist,url:t.url,key:t.key,links:t.links};
+  openForm('Check the details and add.');$('#found').innerHTML='';$('#foundMsg').textContent='';
+  const twin=twinOf(t.title,t.artist,t.key);if(twin)$('#dupe').textContent='Already on the list'+(twin.addedBy?' (added by '+twin.addedBy+')':'');
+  $('#saveBtn').focus();
+});
+const hasLink=v=>/https?:\/\/\S/i.test(v);
+function go(){clearTimeout(findTimer);const v=$('#paste').value;if(hasLink(v)){$('#found').innerHTML='';$('#foundMsg').textContent='';handlePaste()}else find()}
+$('#addBtn').addEventListener('click',go);
+$('#paste').addEventListener('paste',()=>setTimeout(()=>{if(hasLink($('#paste').value))go()},0));
+$('#paste').addEventListener('input',()=>{clearTimeout(findTimer);if(!hasLink($('#paste').value))findTimer=setTimeout(find,450)});
+$('#paste').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();go()}});
 
 const norm=s=>(s||'').toLowerCase().replace(/\(.*?\)|\[.*?\]|feat\..*$/g,'').replace(/[^a-z0-9]/g,'');
 const twinOf=(title,artist,key)=>songs.find(s=>s.id!==editId&&((key&&s.key===key)||(title&&norm(s.title)===norm(title)&&norm(s.artist)===norm(artist))));
@@ -478,7 +536,7 @@ $('#songForm').addEventListener('submit',async e=>{
   }
   const song={title,artist,service:draft.service||'manual',url:safeUrl(draft.url),key:String(draft.key||'').slice(0,300),links:draft.links||{},addedBy:by}; /*song-fields; addedAt is set by the store*/
   $('#saveBtn').disabled=true;
-  try{await (editId?store.updateSong(cur.id,editId,{title,artist,addedBy:by}):store.addSong(cur.id,song));toast(editId?'Saved':'Added "'+title+'"');$('#paste').value='';$('#dupe').dataset.ok='';closeForm()}
+  try{await (editId?store.updateSong(cur.id,editId,{title,artist,addedBy:by}):store.addSong(cur.id,song));toast(editId?'Saved':'Added "'+title+'"');$('#paste').value='';$('#found').innerHTML='';$('#foundMsg').textContent='';$('#dupe').dataset.ok='';closeForm()}
   catch(err){$('#status').textContent="Couldn't save. Check your connection and try again."}
   finally{$('#saveBtn').disabled=false}
 });

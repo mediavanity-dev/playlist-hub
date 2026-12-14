@@ -34,6 +34,7 @@ check(saved.length > 5 && saved.sort().join() === allowed.sort().join(), `Firest
 check(/projectId:\s*"[\w-]+"/.test(config) && !/PASTE/.test(config), 'config.js holds the live Firebase config');
 
 const server = await serve(PORT);
+let deezerDown = false;
 const browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : 'chrome' });
 try {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
@@ -46,7 +47,13 @@ try {
       if (/7qiZfU4dY1lWllzX7mPBI3/.test(link)) return r.fulfill({ json: { service: 'spotify', guess: { title: 'Shape of You', artist: 'Ed Sheeran' }, results: [{ title: 'Shape of You', artist: 'Ed Sheeran', appleUrl: 'https://music.apple.com/us/album/x/1193701079?i=1193701392' }] }, headers: { 'access-control-allow-origin': '*' } });
       return r.fulfill({ status: 502, json: { error: 'down' }, headers: { 'access-control-allow-origin': '*' } });
     }
-    if (u.startsWith('https://itunes.apple.com/search')) return r.fulfill({ json: { results: /Brightside/i.test(decodeURIComponent(u)) ? [{ trackName: 'Mr. Brightside', artistName: 'The Killers' }] : [] }, headers: { 'access-control-allow-origin': '*' } });
+    if (u.startsWith('https://api.deezer.com/search')) {
+      if (deezerDown) return r.abort();
+      const q = new URL(u), cb = q.searchParams.get('callback');
+      const data = /dancing queen/i.test(q.searchParams.get('q')) ? [{ id: 3135556, title: 'Dancing Queen', artist: { name: 'ABBA' }, album: { title: 'Arrival' } }] : [];
+      return r.fulfill({ contentType: 'text/javascript', body: `${cb}(${JSON.stringify({ data })})` });
+    }
+    if (u.startsWith('https://itunes.apple.com/search')) return r.fulfill({ json: { results: /Brightside/i.test(decodeURIComponent(u)) ? [{ kind: 'song', trackId: 123, trackName: 'Mr. Brightside', artistName: 'The Killers', collectionName: 'Hot Fuss', trackViewUrl: 'https://music.apple.com/us/album/mr-brightside/1?i=123&uo=4' }] : [] }, headers: { 'access-control-allow-origin': '*' } });
     if (u.startsWith('https://www.youtube.com/oembed')) return r.fulfill({ json: { title: 'The Killers - Mr. Brightside (Official Music Video)', author_name: 'TheKillersVEVO' }, headers: { 'access-control-allow-origin': '*' } });
     return u.startsWith(BASE) ? r.continue() : r.abort();
   });
@@ -67,9 +74,9 @@ try {
   await p.waitForFunction(() => document.querySelector('#plName')?.textContent === 'Saturday Party');
   const plHash = await p.evaluate(() => location.hash);
   check(/^#p-[a-z0-9]{22}$/.test(plHash), `new playlist opens with its own long private link (${plHash})`);
-  check(await p.textContent('#plSub') === 'Paste a share link or manually enter the artist and song name.', 'empty playlist: "Paste a share link or manually enter the artist and song name."');
-  check(await p.isVisible('#fTitle') && await p.isVisible('#fArtist') && !(await p.isVisible('#fSvc')), 'song and artist boxes are there from the start, nothing to tap');
-  check(!(await p.$('.drop .hint')) && !(await p.$('#manualBtn')), 'no text under the paste box');
+  check(await p.textContent('#plSub') === 'Paste a share link or search for a song.', 'empty playlist: "Paste a share link or search for a song."');
+  check(!(await p.isVisible('#fTitle')) && await p.isVisible('#typeBtn'), 'paste and search come first; typing a song in waits behind "Type it in yourself"');
+  check(!(await p.$('.drop .hint')), 'no text under the paste box');
   check(!(await p.$('#buildSec')) && !(await p.$('#app')) && !/Open this playlist in your music app|TuneMyMusic|Soundiiz/i.test(await p.textContent('body')), 'the music-app section is gone (Settings stays)');
   check(await p.isVisible('.set summary') && !(await p.isVisible('#copyRow')), 'Settings is there; copy buttons wait for songs');
 
@@ -82,7 +89,7 @@ try {
   await p.click('#saveBtn');
   await p.waitForFunction(() => document.querySelectorAll('#list li').length === 1);
   check((await titles()).join('|') === 'Mr. Brightside', 'song added to the list');
-  check(await p.isVisible('#fTitle') && await p.inputValue('#fTitle') === '' && await p.inputValue('#paste') === '', 'after adding, the boxes stay open and empty for the next song');
+  check(!(await p.isVisible('#fTitle')) && await p.inputValue('#paste') === '' && await p.isVisible('#typeBtn'), 'after adding, the box is empty and ready for the next song');
 
   // SoundCloud: artist and title from the URL path
   await p.fill('#paste', 'https://soundcloud.com/odesza/a-moment-apart');
@@ -102,6 +109,7 @@ try {
   await p.click('#cancelBtn');
 
   // typed in by hand, with HTML in the title
+  await p.click('#typeBtn');
   await p.fill('#fTitle', '<img src=x onerror="window.__xss=1">Song');
   await p.fill('#fArtist', 'Nobody');
   await p.click('#saveBtn');
@@ -177,6 +185,43 @@ try {
   check(await p.inputValue('#fArtist') === 'The Killers', 'typing the title fills the artist');
   await p.click('#cancelBtn');
   check(!(await p.isVisible('#odKey')) && (await p.textContent('.set')).indexOf('song.link') < 0, 'the retired song.link setting is gone');
+
+  // search: words go to a catalogue that suits the device
+  await p.fill('#paste', 'dancing queen');
+  await p.waitForSelector('#found [data-pick]', { timeout: 5000 }).catch(() => {});
+  await p.evaluate(() => document.querySelector('.drop').scrollIntoView());
+  await shot(p, '3-search');
+  check(/Dancing Queen[\s\S]*ABBA/.test(await p.textContent('#found')), 'on a non-Apple device typing searches the open catalogue (Deezer)');
+  await p.click('#found [data-pick="0"]');
+  check(await p.inputValue('#fTitle') === 'Dancing Queen' && await p.inputValue('#fArtist') === 'ABBA' && await p.textContent('#fSvc') === 'YouTube Music', 'picking it fills the song, to open in YouTube Music');
+  await p.click('#saveBtn');
+  await p.waitForFunction(() => document.querySelectorAll('#list li').length === 4);
+  check(await p.evaluate(() => /^https:\/\/music\.youtube\.com\/search\?q=Dancing%20Queen%20ABBA$/.test(JSON.parse(localStorage.getItem('pl.songs')).at(-1).url)), 'its Open link searches YouTube Music for it');
+  check(await p.textContent('#found') === '' && await p.inputValue('#paste') === '', 'the results clear after adding');
+
+  await p.evaluate(() => Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1' }));
+  const asked = [];
+  p.on('request', (rq) => { if (/itunes\.apple\.com\/search|api\.deezer\.com\/search/.test(rq.url())) asked.push(rq.url()); });
+  await p.fill('#paste', 'brightside');
+  await p.press('#paste', 'Enter');
+  await p.waitForSelector('#found [data-pick]', { timeout: 5000 }).catch(() => {});
+  check(/itunes\.apple\.com/.test(asked[0] || '') && !/media=music/.test(asked[0] || ''), 'on an iPhone it searches Apple\'s catalogue first (without media=music)');
+  await p.click('#found [data-pick="0"]');
+  check(await p.textContent('#fSvc') === 'Apple Music' && /^Already on the list/.test(await p.textContent('#dupe')), 'an Apple pick links to Apple Music, and a song already there is flagged');
+  await p.click('#cancelBtn');
+
+  deezerDown = true;
+  await p.evaluate(() => Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Mobile Safari/537.36' }));
+  await p.fill('#paste', 'brightside');
+  await p.press('#paste', 'Enter');
+  await p.waitForSelector('#found [data-pick]', { timeout: 15000 }).catch(() => {});
+  check(/Mr\. Brightside/.test(await p.textContent('#found')), 'if the open catalogue is down, Apple\'s is used instead');
+  await p.fill('#paste', 'qqqzzz nothing');
+  await p.press('#paste', 'Enter');
+  await p.waitForFunction(() => /Nothing found/.test(document.querySelector('#foundMsg').textContent), null, { timeout: 15000 }).catch(() => {});
+  check(/Nothing found/.test(await p.textContent('#foundMsg')) && await p.isVisible('#typeBtn'), 'nothing found says so and offers "Type it in yourself"');
+  await p.fill('#paste', '');
+  deezerDown = false;
 
   // Share link copies this playlist's link
   await p.evaluate(() => { navigator.share = async (d) => { window.__shared = d; }; });
