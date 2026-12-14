@@ -6,7 +6,7 @@
 //  - static: the Firestore rules allow exactly the fields the page saves; config.js holds a real config
 //  - make a playlist; a pasted Spotify share text fills title and artist; a SoundCloud link fills both from the URL
 //  - duplicate warning, typed-in song, edit, two-tap remove, rename; HTML in a title shows as text
-//  - build view: Open for the song's own app, Find (search) for others; ticks, Select all / Clear all; CSV copy
+//  - Copy as text and Copy as CSV under the list; the music-app section is gone
 //  - everything survives a reload; a bare link opens this device's last playlist; a wrong link says so
 //  - the link reader fills a bare Spotify link's artist and Apple Music link; YouTube titles lose "(Official…)";
 //    the same song from another app is flagged; Share link copies the playlist's link
@@ -70,7 +70,8 @@ try {
   check(await p.textContent('#plSub') === 'Paste a share link or manually enter the artist and song name.', 'empty playlist: "Paste a share link or manually enter the artist and song name."');
   check(await p.isVisible('#fTitle') && await p.isVisible('#fArtist') && !(await p.isVisible('#fSvc')), 'song and artist boxes are there from the start, nothing to tap');
   check(!(await p.$('.drop .hint')) && !(await p.$('#manualBtn')), 'no text under the paste box');
-  check(await p.textContent('#buildSec h2') === 'Open this playlist in your music app' && !(await p.$('#buildSec h2 + p')) && !/Soundiiz|Pick your app|TuneMyMusic|Add all/i.test(await p.textContent('#buildSec')) && !(await p.$('a[href*=tunemymusic]')), 'music app section: new title, no text under it, no Soundiiz line, no TuneMyMusic');
+  check(!(await p.$('#buildSec')) && !(await p.$('#app')) && !/Open this playlist in your music app|TuneMyMusic|Soundiiz/i.test(await p.textContent('body')), 'the music-app section is gone (Settings stays)');
+  check(await p.isVisible('.set summary') && !(await p.isVisible('#copyRow')), 'Settings is there; copy buttons wait for songs');
 
   // a Spotify share text: title and artist come from the text, no lookup needed
   await p.fill('#paste', 'Mr. Brightside by The Killers https://open.spotify.com/track/003vvx7Niy0yvhvHt4a68B?si=abc');
@@ -115,25 +116,16 @@ try {
   await p.waitForFunction(() => document.querySelectorAll('#list li b')[2]?.textContent === 'Dreams');
   check((await titles()).length === 3, 'edit changes the song in place');
 
-  // build view
-  check(await p.isVisible('#buildSec'), 'build section shows once there is a playlist');
-  await p.selectOption('#app', 'spotify');
-  const links = () => p.$$eval('#blist li a', (as) => as.map((a) => [a.textContent, a.href]));
-  let l = await links();
-  check(l[0][0] === 'Open' && l[0][1].startsWith('https://open.spotify.com/track/'), 'Spotify song opens its own Spotify link');
-  check(l[1][0] === 'Find' && l[1][1] === 'https://open.spotify.com/search/Odesza%20A%20Moment%20Apart', 'other songs get a Spotify search');
-  await p.selectOption('#app', 'apple');
-  l = await links();
-  check(l.every(([t, h]) => t === 'Find' && h.startsWith('https://music.apple.com/us/search?term=')), 'switching app to Apple Music changes every button');
-  await p.check('#blist li >> nth=0 >> input');
-  check(await p.textContent('#progTx') === '1 of 3 added in Apple Music', 'ticking a song moves the progress');
-  await p.click('#tickAll');
-  check(await p.textContent('#progTx') === '3 of 3 added in Apple Music' && await p.textContent('#tickAll') === 'Clear all', 'Select all ticks everything, then offers Clear all');
+  // copy the list, below it
+  check(await p.isVisible('#copyTxt') && await p.isVisible('#copyCsv'), 'Copy as text and Copy as CSV sit under the list');
+  await p.click('#copyTxt');
+  const txt = await p.evaluate(async () => { const b = document.querySelector('#copyBox'); return b.classList.contains('hide') ? navigator.clipboard.readText() : b.value; });
+  check(txt.split(/\r?\n/).join('|') === 'The Killers - Mr. Brightside|Odesza - A Moment Apart|Fleetwood Mac - Dreams', 'Copy as text gives "Artist - Song" lines');
   await p.click('#copyCsv');
   const csv = await p.evaluate(async () => { const b = document.querySelector('#copyBox'); return b.classList.contains('hide') ? navigator.clipboard.readText() : b.value; });
   check(csv.split(/\r?\n/)[0] === 'Title,Artist,Added by,Link' && csv.includes('"Mr. Brightside","The Killers","Sam","https://open.spotify.com/track/'), 'Copy as CSV gives a header and quoted rows');
-  await p.evaluate(() => document.querySelector('#buildSec').scrollIntoView());
-  await shot(p, '1-build');
+  await p.evaluate(() => document.querySelector('#copyRow').scrollIntoView({ block: 'end' }));
+  await shot(p, '1-copy');
 
   // remove takes two taps
   await p.click('#list li >> nth=1 >> [data-del]');
@@ -152,7 +144,7 @@ try {
   // reload: all kept on this device
   await p.reload();
   await p.waitForFunction(() => document.querySelectorAll('#list li').length === 2);
-  check(await p.textContent('#plName') === 'Saturday Night' && await p.textContent('#progTx') === '2 of 2 added in Apple Music', 'songs, name, chosen app and ticks survive a reload');
+  check(await p.textContent('#plName') === 'Saturday Night', 'songs and name survive a reload');
   await p.evaluate(() => scrollTo(0, 0));
   await shot(p, '2-list');
 
@@ -163,8 +155,7 @@ try {
   check(await p.inputValue('#fTitle') === 'Shape of You' && await p.inputValue('#fArtist') === 'Ed Sheeran', 'a bare Spotify link fills title and artist through the link reader');
   await p.click('#saveBtn');
   await p.waitForFunction(() => document.querySelectorAll('#list li').length === 3);
-  const appleBtn = await p.$eval('#blist li:last-child a', (a) => [a.textContent, a.href]);
-  check(appleBtn[0] === 'Open' && appleBtn[1].startsWith('https://music.apple.com/us/album/x/'), 'the build view opens the song itself in Apple Music, not a search');
+  check(await p.evaluate(() => { const l = JSON.parse(localStorage.getItem('pl.songs')).at(-1).links; return /^https:\/\/music\.apple\.com\/us\/album\/x\//.test(l.appleMusic || ''); }), 'the reader\'s Apple Music link is kept with the song');
 
   // reader down: YouTube falls back to the in-browser lookup, title cleaned, flagged as already on the list
   await p.fill('#paste', 'https://youtu.be/gGdGFtwCNBE');

@@ -1,6 +1,6 @@
 # Playlist Hub
 
-A shared playlist collector. Each playlist has its own private link; anyone with it pastes a song share link from Spotify, Apple Music, Amazon Music, YouTube Music, Tidal, Deezer, SoundCloud or Pandora (or types the song and artist), and it's added to the group playlist. The "Open this playlist in your music app" section opens each song in the app you choose, and can copy the whole list as text or CSV.
+A shared playlist collector. Each playlist has its own private link; anyone with it pastes a song share link from Spotify, Apple Music, Amazon Music, YouTube Music, Tidal, Deezer, SoundCloud or Pandora (or types the song and artist), and it's added to the group playlist. Under the list, Copy as text and Copy as CSV copy the whole list. (A section that opened each song in your chosen music app was removed on 2026-12-14 at the user's request; it is in git history before that date.)
 
 ## Stack
 
@@ -29,7 +29,7 @@ The page never quietly saves "on this device only" while Firebase is configured:
 
 The smoke test runs offline in Edge at phone size: it swaps in an empty `config.js` (so it never writes to the live
 list), answers the link reader and YouTube with recorded replies and blocks everything else. It checks pasting
-links, duplicates (also across apps), edit/remove/rename, Share link, wrong and bare links, the build view, CSV copy,
+links, duplicates (also across apps), edit/remove/rename, Share link, wrong and bare links, copying as text and CSV,
 a reload, the "can't reach the shared list" screen, and that the rules allow exactly the fields the page saves.
 
 ## Live

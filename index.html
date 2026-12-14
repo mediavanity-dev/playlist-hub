@@ -142,6 +142,8 @@ ol.list{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
 .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:end}
 .acts .btn,.acts button{min-height:40px;padding:0 12px;font-size:14px;border-width:1.5px}
 .acts .del.armed{background:var(--band);border-color:var(--band);color:var(--bandink)}
+.copyrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+#copyBox{margin-top:12px;min-height:160px;font-size:14px}
 .empty{padding:28px;border:2px dashed var(--line);border-radius:18px;color:var(--mute);text-align:center}
 @media(max-width:600px){.list li{grid-template-columns:28px minmax(0,1fr)}.acts{grid-column:2;justify-content:start}}
 </style>
@@ -150,42 +152,8 @@ ol.list{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
     <div class="sh"><h2>The list</h2><span class="count" id="count"></span></div>
     <ol class="list" id="list"></ol>
     <div class="empty hide" id="empty">No songs yet. Paste the first link above.</div>
-  </div>
-</section>
-
-<style>
-.build{background:var(--deep);color:#f1f1f1;padding:40px 0 48px;color-scheme:dark}
-.build h2{font-size:clamp(24px,4vw,34px);margin-bottom:8px}
-.build p{color:#bdbdbd;max-width:62ch;margin:0 0 18px}
-.bctl{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
-.bctl select{width:auto;background:#1f1f1f;border-color:#555;color:#f1f1f1}
-.bctl select option{background:#1f1f1f;color:#f1f1f1}
-.bctl button{border-color:#f1f1f1}
-.prog{height:12px;background:#2c2c2c;border-radius:99px;overflow:hidden;margin:6px 0 4px}
-.prog i{display:block;height:100%;background:var(--lime);width:0;transition:width .3s}
-.blist{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:10px}
-.blist li{display:flex;gap:12px;align-items:center;background:#1d1d1d;border-radius:14px;padding:10px 12px}
-.blist li.done{opacity:.5}
-.blist input{width:24px;height:24px;min-height:0;flex:none;accent-color:var(--lime)}
-.blist .tx{flex:1;font-size:15px;overflow-wrap:anywhere}
-.blist .tx span{display:block;color:#a8a8a8;font-size:13px}
-.blist a{flex:none;min-height:40px;padding:0 14px;font-size:14px;border-radius:99px;background:var(--lime);color:#141414;font-weight:700;display:inline-flex;align-items:center;text-decoration:none}
-#copyBox{margin-top:14px;min-height:160px;background:#1f1f1f;border-color:#333;color:#f1f1f1;font-size:14px}
-</style>
-<section class="build" id="buildSec" hidden>
-  <div class="w">
-    <h2>Open this playlist in your music app</h2>
-    <div class="bctl">
-      <label for="app" style="font-weight:700">My app</label>
-      <select id="app"></select>
-      <button type="button" id="tickAll">Select all</button>
-      <button type="button" id="copyTxt">Copy as text</button>
-      <button type="button" id="copyCsv">Copy as CSV</button>
-    </div>
-    <div class="prog"><i id="progBar"></i></div>
-    <div id="progTx" style="font-size:14px;color:#bdbdbd"></div>
+    <div class="copyrow" id="copyRow"><button type="button" id="copyTxt">Copy as text</button><button type="button" id="copyCsv">Copy as CSV</button></div>
     <textarea id="copyBox" class="hide" readonly aria-label="Text to copy"></textarea>
-    <ul class="blist" id="blist"></ul>
   </div>
 </section>
 
@@ -230,7 +198,6 @@ const SVC={
   pandora:{n:'Pandora',od:'pandora',s:q=>'https://www.pandora.com/search/'+enc(q)+'/all'},
   other:{n:'Other link'},manual:{n:'Typed in'}
 };
-const BUILD=['spotify','apple','amazon','youtube','tidal','deezer','soundcloud','pandora'];
 
 const slug=s=>{try{s=decodeURIComponent(s)}catch(e){}return s.replace(/[-_]+/g,' ').replace(/\s+/g,' ').trim().replace(/\b\w/g,c=>c.toUpperCase())};
 
@@ -369,7 +336,7 @@ function show(view){ // 'start' | 'playlist' | 'down'
   $('#down').classList.toggle('hide',view!=='down');
   $('#noPl').classList.toggle('hide',view!=='start');
   $('#hasPl').classList.toggle('hide',view!=='playlist');
-  $('#listSec').hidden=$('#buildSec').hidden=view!=='playlist';
+  $('#listSec').hidden=view!=='playlist';
 }
 function down(why){
   isDown=true;setMode("Can't reach the shared list");
@@ -428,7 +395,7 @@ $('#renameForm').addEventListener('submit',async e=>{
 
 function renderSongs(){
   const L=$('#list');
-  $('#empty').classList.toggle('hide',songs.length>0);
+  $('#empty').classList.toggle('hide',songs.length>0);$('#copyRow').classList.toggle('hide',!songs.length);
   $('#count').textContent=songs.length+(songs.length===1?' song':' songs');
   const who=new Set(songs.map(s=>s.addedBy).filter(Boolean)).size;
   $('#plSub').textContent=songs.length?songs.length+(songs.length===1?' song':' songs')+(who?' from '+who+(who===1?' person':' people'):'')+'. Keep them coming.':'Paste a share link or manually enter the artist and song name.';
@@ -436,7 +403,6 @@ function renderSongs(){
     const link=safeUrl(s.url);
     return '<li data-id="'+esc(s.id)+'"><span class="n">'+(i+1)+'</span><div><b>'+esc(s.title)+'</b><span class="meta">'+esc(s.artist||'Unknown artist')+' · '+esc((SVC[s.service]||SVC.other).n)+(s.addedBy?' · added by '+esc(s.addedBy):'')+'</span></div><div class="acts">'+(link?'<a class="btn" href="'+esc(link)+'" target="_blank" rel="noopener">Open</a>':'')+'<button type="button" data-edit>Edit</button><button type="button" class="del" data-del>Remove</button></div></li>';
   }).join('');
-  renderBuild();
 }
 $('#list').addEventListener('click',async e=>{
   const li=e.target.closest('li');if(!li)return;const s=songs.find(x=>x.id===li.dataset.id);if(!s)return;
@@ -517,35 +483,14 @@ $('#songForm').addEventListener('submit',async e=>{
   finally{$('#saveBtn').disabled=false}
 });
 
-/* build view */
-$('#app').innerHTML=BUILD.map(k=>'<option value="'+k+'">'+SVC[k].n+'</option>').join('');
-$('#app').value=LS.get('pl.app','spotify');
-$('#app').addEventListener('change',e=>{LS.set('pl.app',e.target.value);renderBuild()});
-const ticks=()=>LS.get('pl.ticks.'+(cur?.id||''),{});
-function linkFor(s,app){
-  if(s.service===app&&safeUrl(s.url))return[s.url,'Open'];
-  const od=s.links&&s.links[SVC[app].od];if(safeUrl(od))return[od,'Open'];
-  return[SVC[app].s((s.artist?s.artist+' ':'')+s.title),'Find'];
-}
-function renderBuild(){
-  if(!cur)return;const app=$('#app').value,t=ticks();
-  const done=songs.filter(s=>t[s.id]).length;
-  $('#progBar').style.width=(songs.length?done/songs.length*100:0)+'%';
-  $('#progTx').textContent=done+' of '+songs.length+' added in '+SVC[app].n;
-  $('#tickAll').textContent=songs.length&&done===songs.length?'Clear all':'Select all';
-  $('#blist').innerHTML=songs.map(s=>{const[h,l]=linkFor(s,app);return '<li class="'+(t[s.id]?'done':'')+'" data-id="'+esc(s.id)+'"><input type="checkbox" aria-label="Added '+esc(s.title)+'"'+(t[s.id]?' checked':'')+'><div class="tx">'+esc(s.title)+'<span>'+esc(s.artist||'Unknown artist')+'</span></div><a href="'+esc(h)+'" target="_blank" rel="noopener">'+l+'</a></li>'}).join('');
-}
-$('#blist').addEventListener('change',e=>{const li=e.target.closest('li');if(!li)return;const t=ticks();if(e.target.checked)t[li.dataset.id]=1;else delete t[li.dataset.id];LS.set('pl.ticks.'+cur.id,t);renderBuild()});
+
+/* copy the list: text is "Artist - Song" per line; CSV has a header and quoted fields */
 const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
 async function copy(text,label){
   const box=$('#copyBox');
   try{await navigator.clipboard.writeText(text);box.classList.add('hide');toast(label+' copied')}
   catch(e){box.value=text;box.classList.remove('hide');box.focus();box.select();toast('Select all and copy from the box')}
 }
-$('#tickAll').addEventListener('click',()=>{
-  if(!cur||!songs.length)return;const t=ticks(),all=songs.every(s=>t[s.id]);
-  const n={};if(!all)songs.forEach(s=>n[s.id]=1);LS.set('pl.ticks.'+cur.id,n);renderBuild();
-});
 $('#copyTxt').addEventListener('click',()=>copy(songs.map(s=>(s.artist?s.artist+' - ':'')+s.title).join('\n'),'List'));
 $('#copyCsv').addEventListener('click',()=>copy(['Title,Artist,Added by,Link',...songs.map(s=>[s.title,s.artist,s.addedBy,s.url].map(q).join(','))].join('\n'),'CSV'));
 
