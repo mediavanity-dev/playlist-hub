@@ -242,7 +242,7 @@ function jsonp(u){return new Promise((res,rej)=>{
 const getAny=(u,jp)=>getJSON(u).catch(()=>jsonp(jp||u));
 async function search(term){
   const [it,dz]=await Promise.allSettled([
-    getAny('https://itunes.apple.com/search?media=music&entity=song&limit=50&term='+enc(term)),
+    getAny('https://itunes.apple.com/search?entity=song&limit=50&term='+enc(term)) /* no media=music: Apple redirects iPhones into the Music app */,
     jsonp('https://api.deezer.com/search?output=jsonp&limit=50&q='+enc(term))]);
   lastDiag='apple '+it.status+', deezer '+dz.status;
   const out=[];
