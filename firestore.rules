@@ -1,0 +1,24 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Anyone with the site link can read and add to playlists.
+    match /playlists/{id} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasOnly(['name', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80;
+      allow delete: if false;
+    }
+    match /songs/{id} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasOnly(['pid', 'title', 'artist', 'service', 'url', 'key', 'links', 'addedBy', 'addedAt'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 200
+        && request.resource.data.artist.size() <= 200
+        && request.resource.data.addedBy.size() <= 60;
+      allow delete: if true;
+    }
+  }
+}

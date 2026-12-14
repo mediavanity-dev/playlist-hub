@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared playlist collector</title>
+<meta name="claude:search" content="A shared playlist collector: paste a song share link from Spotify, Apple Music, Amazon Music, YouTube Music, Tidal, Deezer, SoundCloud or Pandora and it is added to a group playlist everyone can see. When the list is ready, a build view opens each song in the music app you choose and copies the list as text or CSV. Bold tomato-red header band with a record graphic, large rounded type, a numbered track list.">
+<script src="config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121212);--ink:light-dark(#141414,#f1f1f1);--mute:light-dark(#5f5f5f,#a3a3a3);--line:light-dark(#e7e5e1,#2b2b2b);--card:light-dark(#f4f3f0,#1c1c1c);--band:#ff4f2e;--bandink:#1a0a06;--lime:#d4ff3a;--deep:light-dark(#1a1a1a,#0a0a0a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "DM Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Unbounded,system-ui,sans-serif;line-height:1.05;margin:0}
+.w{max-width:1240px;margin:0 auto;padding:0 clamp(16px,4vw,40px)}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button,.btn{min-height:44px;padding:0 18px;border-radius:999px;border:2px solid currentColor;background:none;cursor:pointer;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;color:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+input,select,textarea{min-height:44px;border-radius:12px;border:2px solid var(--line);background:var(--bg);padding:8px 12px;width:100%}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.band{background:var(--band);color:var(--bandink);padding:28px 0 36px;position:relative;overflow:hidden}
+.band .w{position:relative;z-index:1}
+.rec{position:absolute;right:-90px;top:-60px;width:360px;height:360px;opacity:.95;z-index:0}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:22px}
+.mode{font-size:14px;font-weight:500;background:rgba(255,255,255,.35);padding:6px 12px;border-radius:999px}
+.plrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.plrow select{width:auto;max-width:100%;background:rgba(255,255,255,.55);border-color:transparent;color:var(--bandink)}
+.plrow button{min-height:40px;padding:0 14px;font-size:14px}
+#plName{font-size:clamp(34px,7vw,64px);font-weight:800;max-width:14ch;overflow-wrap:anywhere;margin:8px 0 6px}
+#plSub{font-size:17px;margin:0 0 22px;max-width:60ch}
+.drop{background:#fff;color:#141414;border-radius:22px;padding:16px;box-shadow:0 10px 0 var(--bandink);max-width:760px}
+.drop label{font-weight:700;display:block;margin-bottom:8px}
+.dropin{display:flex;gap:10px;flex-wrap:wrap}
+.dropin textarea{flex:1 1 280px;min-height:52px;height:52px;resize:vertical;background:#fff;color:#141414;border-color:#ddd}
+.dropin button{background:#141414;color:#fff;border-color:#141414;min-height:52px}
+.hint{font-size:14px;color:#555;margin:8px 0 0}
+.form{margin-top:14px;border-top:2px dashed #ddd;padding-top:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px}
+.grid label{font-size:14px;margin:0 0 4px}
+.grid input{background:#fff;color:#141414;border-color:#ddd}
+.chip{display:inline-block;font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--deep);color:#fff}
+.fbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.fbar .go{background:var(--band);border-color:var(--band);color:var(--bandink)}
+#status{font-size:14px;color:#444}
+.newpl{background:#fff;color:#141414;border-radius:22px;padding:18px;max-width:560px;box-shadow:0 10px 0 var(--bandink)}
+.newpl .dropin input{flex:1 1 220px;background:#fff;color:#141414;border-color:#ddd}
+</style>
+<header class="band">
+  <svg class="rec" viewBox="0 0 200 200" aria-hidden="true">
+    <circle cx="100" cy="100" r="98" fill="#1a0a06"/>
+    <g fill="none" stroke="#3a1a12" stroke-width="1.2"><circle cx="100" cy="100" r="88"/><circle cx="100" cy="100" r="78"/><circle cx="100" cy="100" r="68"/><circle cx="100" cy="100" r="58"/><circle cx="100" cy="100" r="48"/></g>
+    <circle cx="100" cy="100" r="30" fill="#d4ff3a"/><circle cx="100" cy="100" r="4" fill="#1a0a06"/>
+  </svg>
+  <div class="w">
+    <div class="top"><strong>Playlist collector</strong><span class="mode" id="mode">Starting…</span></div>
+
+    <div id="noPl" class="hide">
+      <h1 id="startH" style="font-size:clamp(34px,7vw,60px);max-width:13ch;margin-bottom:12px">Start a group playlist</h1>
+      <p style="margin:0 0 18px;font-size:17px;max-width:52ch">Give it a name, then share this page. Anyone can paste a song link from their own music app.</p>
+      <form class="newpl" id="newForm">
+        <label for="newName" style="font-weight:700;display:block;margin-bottom:8px">Playlist name</label>
+        <div class="dropin"><input id="newName" value="New Year's playlist" maxlength="80"><button type="submit" style="background:#141414;color:#fff;border-color:#141414">Create</button></div>
+      </form>
+    </div>
+
+    <div id="hasPl" class="hide">
+      <div class="plrow">
+        <select id="plPick" aria-label="Choose playlist"></select>
+        <button id="renameBtn" type="button">Rename</button>
+        <button id="newBtn" type="button">New playlist</button>
+      </div>
+      <form id="renameForm" class="plrow hide">
+        <input id="renameIn" maxlength="80" aria-label="New playlist name" style="max-width:360px;background:#fff;color:#141414">
+        <button type="submit">Save</button><button type="button" id="renameX">Cancel</button>
+      </form>
+      <h1 id="plName"></h1>
+      <p id="plSub"></p>
+
+      <div class="drop">
+        <label for="paste">Paste a song link</label>
+        <div class="dropin">
+          <textarea id="paste" placeholder="https://open.spotify.com/track/…" autocomplete="off" spellcheck="false"></textarea>
+          <button id="addBtn" type="button">Add</button>
+        </div>
+        <p class="hint">Works with Spotify, Apple Music, Amazon Music, YouTube Music, Tidal, Deezer, SoundCloud and Pandora. Paste the whole share message if your app adds one, since it often names the song. No link? <a href="#" id="manualBtn" style="color:inherit;font-weight:700">Type a song in</a>.</p>
+
+        <form class="form hide" id="songForm">
+          <div class="fbar" style="margin:0 0 12px"><span class="chip" id="fSvc"></span><span id="status" role="status"></span></div>
+          <div class="grid">
+            <div><label for="fTitle">Song</label><input id="fTitle" required maxlength="200"></div>
+            <div><label for="fArtist">Artist</label><input id="fArtist" maxlength="200"></div>
+            <div><label for="fBy">Added by</label><input id="fBy" maxlength="60" placeholder="Your name"></div>
+          </div>
+          <div class="fbar">
+            <button class="go" type="submit" id="saveBtn">Add to playlist</button>
+            <button type="button" id="cancelBtn">Cancel</button>
+            <span id="dupe" style="font-size:14px;font-weight:700"></span>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</header>
+
+<style>
+.sec{padding:36px 0}
+.sh{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.sh h2{font-size:clamp(24px,4vw,34px)}
+.count{color:var(--mute);font-weight:500}
+ol.list{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
+.list li{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.list .n{font-family:Unbounded,sans-serif;font-weight:600;color:var(--mute);font-size:15px}
+.list b{display:block;font-size:17px;overflow-wrap:anywhere}
+.list .meta{font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:end}
+.acts .btn,.acts button{min-height:40px;padding:0 12px;font-size:14px;border-width:1.5px}
+.acts .del.armed{background:var(--band);border-color:var(--band);color:var(--bandink)}
+.empty{padding:28px;border:2px dashed var(--line);border-radius:18px;color:var(--mute);text-align:center}
+@media(max-width:600px){.list li{grid-template-columns:28px minmax(0,1fr)}.acts{grid-column:2;justify-content:start}}
+</style>
+<section class="sec" id="listSec" hidden>
+  <div class="w">
+    <div class="sh"><h2>The list</h2><span class="count" id="count"></span></div>
+    <ol class="list" id="list"></ol>
+    <div class="empty hide" id="empty">No songs yet. Paste the first link above.</div>
+  </div>
+</section>
+
+<style>
+.build{background:var(--deep);color:#f1f1f1;padding:40px 0 48px}
+.build h2{font-size:clamp(24px,4vw,34px);margin-bottom:8px}
+.build p{color:#bdbdbd;max-width:62ch;margin:0 0 18px}
+.bctl{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
+.bctl select{width:auto;background:#1f1f1f;border-color:#333;color:#f1f1f1}
+.bctl button{border-color:#f1f1f1}
+.prog{height:12px;background:#2c2c2c;border-radius:99px;overflow:hidden;margin:6px 0 4px}
+.prog i{display:block;height:100%;background:var(--lime);width:0;transition:width .3s}
+.blist{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:10px}
+.blist li{display:flex;gap:12px;align-items:center;background:#1d1d1d;border-radius:14px;padding:10px 12px}
+.blist li.done{opacity:.5}
+.blist input{width:24px;height:24px;min-height:0;flex:none;accent-color:var(--lime)}
+.blist .tx{flex:1;font-size:15px;overflow-wrap:anywhere}
+.blist .tx span{display:block;color:#a8a8a8;font-size:13px}
+.blist a{flex:none;min-height:40px;padding:0 14px;font-size:14px;border-radius:99px;background:var(--lime);color:#141414;font-weight:700;display:inline-flex;align-items:center;text-decoration:none}
+#copyBox{margin-top:14px;min-height:160px;background:#1f1f1f;border-color:#333;color:#f1f1f1;font-size:14px}
+</style>
+<section class="build" id="buildSec" hidden>
+  <div class="w">
+    <h2>Build it in your app</h2>
+    <p>Pick the app you'll make the playlist in. Each button opens that song there (or a search for it), so you can add it, then tick it off. Your ticks are saved only on this device.</p>
+    <div class="bctl">
+      <label for="app" style="font-weight:700">My app</label>
+      <select id="app"></select>
+      <button type="button" id="copyTxt">Copy as text</button>
+      <button type="button" id="copyCsv">Copy as CSV</button>
+    </div>
+    <div class="prog"><i id="progBar"></i></div>
+    <div id="progTx" style="font-size:14px;color:#bdbdbd"></div>
+    <textarea id="copyBox" class="hide" readonly aria-label="Text to copy"></textarea>
+    <ul class="blist" id="blist"></ul>
+    <p style="margin-top:22px;font-size:14px">Tip: playlist-transfer tools like Soundiiz or TuneMyMusic can import the CSV or text list and build the whole playlist in one go.</p>
+  </div>
+</section>
+
+<style>
+.set{padding:28px 0 60px}
+.set details{border:2px solid var(--line);border-radius:18px;padding:14px 18px;max-width:760px}
+.set summary{font-weight:700;cursor:pointer;min-height:32px}
+.set label{display:block;font-weight:700;margin:14px 0 4px}
+.set p{font-size:14px;color:var(--mute);margin:6px 0 0}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;font-weight:500;max-width:calc(100% - 32px);z-index:9;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:1}
+</style>
+<section class="set">
+  <div class="w">
+    <details>
+      <summary>Settings</summary>
+      <label for="myName">Your name (shown as "added by")</label>
+      <input id="myName" maxlength="60" placeholder="e.g. Sam">
+      <label for="odKey">song.link API key (optional)</label>
+      <input id="odKey" placeholder="Paste key from developers@song.link" autocomplete="off">
+      <p>With a key, a pasted link fills in the song, the artist and its links on every app. Without a key, Apple Music, Spotify, YouTube and Deezer links are still looked up through those services' free public lookups.</p>
+      <p>Both settings stay on this device.</p>
+    </details>
+  </div>
+</section>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const safeUrl=u=>/^https:\/\//i.test(u||'')?u:'';
+const enc=encodeURIComponent;
+
+const SVC={
+  spotify:{n:'Spotify',od:'spotify',s:q=>'https://open.spotify.com/search/'+enc(q)},
+  apple:{n:'Apple Music',od:'appleMusic',s:q=>'https://music.apple.com/us/search?term='+enc(q)},
+  amazon:{n:'Amazon Music',od:'amazonMusic',s:q=>'https://music.amazon.com/search/'+enc(q)},
+  youtube:{n:'YouTube Music',od:'youtubeMusic',s:q=>'https://music.youtube.com/search?q='+enc(q)},
+  tidal:{n:'Tidal',od:'tidal',s:q=>'https://listen.tidal.com/search?q='+enc(q)},
+  deezer:{n:'Deezer',od:'deezer',s:q=>'https://www.deezer.com/search/'+enc(q)},
+  soundcloud:{n:'SoundCloud',od:'soundcloud',s:q=>'https://soundcloud.com/search?q='+enc(q)},
+  pandora:{n:'Pandora',od:'pandora',s:q=>'https://www.pandora.com/search/'+enc(q)+'/all'},
+  other:{n:'Other link'},manual:{n:'Typed in'}
+};
+const BUILD=['spotify','apple','amazon','youtube','tidal','deezer','soundcloud','pandora'];
+
+const slug=s=>{try{s=decodeURIComponent(s)}catch(e){}return s.replace(/[-_]+/g,' ').replace(/\s+/g,' ').trim().replace(/\b\w/g,c=>c.toUpperCase())};
+
+function parse(raw){
+  const text=raw.trim();
+  const m=text.match(/https?:\/\/[^\s<>"']+/i);
+  const url=m?m[0].replace(/[).,!]+$/,''):'';
+  let rest=(m?text.replace(m[0],' '):text).replace(/\s+/g,' ').trim();
+  const r={url,service:url?'other':'manual',id:'',title:'',artist:''};
+  let u=null;try{if(url)u=new URL(url)}catch(e){}
+  if(u){
+    const h=u.hostname.replace(/^www\./,''),p=u.pathname;let x;
+    if(/spotify\.com$|spotify\.link$/.test(h)){r.service='spotify';if(x=p.match(/track\/([A-Za-z0-9]+)/))r.id=x[1]}
+    else if(/(music|itunes)\.apple\.com$/.test(h)){r.service='apple';r.id=u.searchParams.get('i')||((x=p.match(/\/song\/(?:[^/]+\/)?(\d+)$/))?x[1]:'');if(x=p.match(/\/song\/([^/]+)\/\d+/))r.title=slug(x[1])}
+    else if(/amazon\.|amzn\.to$/.test(h)){r.service='amazon';r.id=u.searchParams.get('trackAsin')||((x=p.match(/\/tracks\/(\w+)/))?x[1]:'')}
+    else if(/youtube\.com$|youtu\.be$/.test(h)){r.service='youtube';r.id=u.searchParams.get('v')||(h==='youtu.be'?p.slice(1):'')}
+    else if(/tidal\.com$/.test(h)){r.service='tidal';if(x=p.match(/track\/(\d+)/))r.id=x[1]}
+    else if(/deezer\.com$|deezer\.page\.link$|dzr\.page\.link$/.test(h)){r.service='deezer';if(x=p.match(/track\/(\d+)/))r.id=x[1]}
+    else if(/soundcloud\.com$/.test(h)){r.service='soundcloud';const s=p.split('/').filter(Boolean);if(h==='soundcloud.com'&&s.length>=2){r.artist=slug(s[0]);r.title=slug(s[1])}}
+    else if(/pandora\.com$/.test(h)){r.service='pandora';const s=p.split('/').filter(Boolean);if(s[0]==='artist'&&s.length>=5){r.artist=slug(s[1]);r.title=slug(s[3])}}
+  }
+  rest=rest.replace(/^(check out|listen to|i'?m listening to|now playing:?|have a listen:?)\s+/i,'')
+    .replace(/\s+(on|via)\s+(spotify|apple music|amazon music|youtube music|youtube|tidal|deezer|soundcloud|pandora)\b.*$/i,'')
+    .replace(/[\s:\-–—|]+$/,'').replace(/^[“"']+|[”"']+$/g,'').trim();
+  if(rest){let x;
+    if(x=rest.match(/^(.+?)\s+by\s+(.+)$/i)){r.title=x[1];r.artist=x[2]}
+    else if(x=rest.match(/^(.+?)\s+[·•]\s+(.+)$/)){r.title=x[1];r.artist=x[2]}
+    else if(x=rest.match(/^(.+?)\s+[-–—]\s+(.+)$/)){r.artist=x[1];r.title=x[2]}
+    else if(!r.title)r.title=rest}
+  r.title=r.title.replace(/^[“"']+|[”"']+$/g,'').trim();r.artist=r.artist.replace(/[.,]+$/,'').trim();
+  r.key=r.id?r.service+':'+r.id:url;
+  return r;
+}
+
+async function getJSON(u){const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);try{const res=await fetch(u,{signal:c.signal});if(!res.ok)throw new Error(res.status);return await res.json()}finally{clearTimeout(t)}}
+async function lookup(r){
+  const key=LS.get('pl.odesli','');
+  if(key&&r.url){try{
+    const j=await getJSON('https://api.song.link/v1-alpha.1/links?userCountry=US&key='+enc(key)+'&url='+enc(r.url));
+    const e=(j.entitiesByUniqueId||{})[j.entityUniqueId]||{},links={};
+    for(const[k,v]of Object.entries(j.linksByPlatform||{}))if(safeUrl(v.url))links[k]=v.url;
+    return{title:e.title,artist:e.artistName,links};
+  }catch(e){}}
+  try{
+    if(r.service==='apple'&&r.id){const t=(await getJSON('https://itunes.apple.com/lookup?id='+enc(r.id))).results?.[0];if(t)return{title:t.trackName||t.collectionName,artist:t.artistName}}
+    if(r.service==='spotify'&&r.url){const j=await getJSON('https://open.spotify.com/oembed?url='+enc(r.url));if(j.title)return{title:j.title}}
+    if(r.service==='youtube'&&r.url){const j=await getJSON('https://www.youtube.com/oembed?format=json&url='+enc(r.url));if(j.title){const topic=/ - Topic$/.test(j.author_name||'');let a=(j.author_name||'').replace(/ - Topic$/,''),t=j.title,x;if(!topic&&(x=t.match(/^(.+?)\s+[-–]\s+(.+)$/))){a=x[1];t=x[2]}return{title:t,artist:a}}}
+    if(r.service==='deezer'&&r.id){const j=await getJSON('https://api.deezer.com/track/'+enc(r.id));if(j.title)return{title:j.title,artist:j.artist?.name}}
+  }catch(e){}
+  return null;
+}
+
+/* storage: shared db inside Claude, this-device storage elsewhere */
+function localStore(){
+  const pl=new Set(),so=new Map(),P=()=>LS.get('pl.playlists',[]),S=()=>LS.get('pl.songs',[]);
+  const eP=()=>pl.forEach(f=>f(P())),eS=()=>so.forEach((pid,f)=>f(S().filter(s=>s.pid===pid)));
+  return{shared:false,
+    subPlaylists(f){pl.add(f);f(P());return()=>pl.delete(f)},
+    subSongs(pid,f){so.set(f,pid);f(S().filter(s=>s.pid===pid));return()=>so.delete(f)},
+    async putPlaylist(p){LS.set('pl.playlists',[...P().filter(x=>x.id!==p.id),p]);eP()},
+    async putSong(s){LS.set('pl.songs',[...S().filter(x=>x.id!==s.id),s]);eS()},
+    async delSong(id){LS.set('pl.songs',S().filter(x=>x.id!==id));eS()}};
+}
+function dbStore(db){
+  const rows=s=>s.docs.map(d=>({...d.data(),id:d.id}));
+  const strip=o=>{const c={...o};delete c.id;return c};
+  return{shared:true,
+    subPlaylists(f,err){return db.collection('playlists').onSnapshot(s=>f(rows(s),s),err)},
+    subSongs(pid,f,err){return db.collection('songs').where('pid','==',pid).onSnapshot(s=>f(rows(s)),err)},
+    putPlaylist(p){return db.doc('playlists/'+p.id).set(strip(p))},
+    putSong(s){return db.doc('songs/'+s.id).set(strip(s))},
+    delSong(id){return db.doc('songs/'+id).delete()}};
+}
+
+let store,playlists=[],cur=null,songs=[],unsubSongs=null,draft=null,editId=null;
+
+const toastEl=$('#toast');let tt;
+function toast(m){toastEl.textContent=m;toastEl.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>toastEl.classList.remove('on'),2600)}
+
+$('#myName').value=LS.get('pl.name','');
+$('#odKey').value=LS.get('pl.odesli','');
+$('#myName').addEventListener('input',e=>LS.set('pl.name',e.target.value.trim()));
+$('#odKey').addEventListener('input',e=>LS.set('pl.odesli',e.target.value.trim()));
+
+function renderPlaylists(){
+  const has=playlists.length>0;
+  $('#noPl').classList.toggle('hide',has);$('#hasPl').classList.toggle('hide',!has);
+  $('#listSec').hidden=!has;$('#buildSec').hidden=!has;
+  $('#plPick').innerHTML=playlists.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');
+  $('#plPick').classList.toggle('hide',playlists.length<2);
+  if(cur){$('#plPick').value=cur.id;cur=playlists.find(p=>p.id===cur.id)||cur;$('#plName').textContent=cur.name}
+}
+function pickFromHash(){
+  if(!playlists.length)return;
+  const id=(location.hash.match(/^#p-([a-z0-9]+)$/)||[])[1];
+  const p=playlists.find(x=>x.id===id)||(cur&&playlists.find(x=>x.id===cur.id))||playlists[0];
+  if(cur&&cur.id===p.id){cur=p;$('#plName').textContent=p.name;return}
+  cur=p;$('#plPick').value=p.id;$('#plName').textContent=p.name;
+  if(unsubSongs)try{unsubSongs()}catch(e){}
+  songs=[];renderSongs();
+  unsubSongs=store.subSongs(p.id,list=>{songs=list.sort((a,b)=>(a.addedAt||0)-(b.addedAt||0));renderSongs()},e=>toast('Could not load songs. Check your connection.'));
+}
+window.addEventListener('hashchange',pickFromHash);
+$('#plPick').addEventListener('change',e=>{location.hash='p-'+e.target.value});
+
+$('#newForm').addEventListener('submit',async e=>{
+  e.preventDefault();const name=$('#newName').value.trim();if(!name)return;
+  const p={id:uid(),name,createdAt:Date.now()};
+  try{await store.putPlaylist(p);location.hash='p-'+p.id;$('#noPl').dataset.adding='';toast('Playlist created')}catch(err){toast("Couldn't create it. You may need edit access to this page.")}
+});
+$('#newBtn').addEventListener('click',()=>{$('#hasPl').classList.add('hide');$('#noPl').classList.remove('hide');$('#startH').textContent='New playlist';$('#newName').value='';$('#newName').focus();$('#noPl').dataset.adding='1'});
+$('#renameBtn').addEventListener('click',()=>{$('#renameForm').classList.remove('hide');$('#renameIn').value=cur?.name||'';$('#renameIn').focus()});
+$('#renameX').addEventListener('click',()=>$('#renameForm').classList.add('hide'));
+$('#renameForm').addEventListener('submit',async e=>{
+  e.preventDefault();const n=$('#renameIn').value.trim();if(!n||!cur)return;
+  try{await store.putPlaylist({...cur,name:n});$('#renameForm').classList.add('hide')}catch(err){toast("Couldn't rename it.")}
+});
+
+function renderSongs(){
+  const L=$('#list');
+  $('#empty').classList.toggle('hide',songs.length>0);
+  $('#count').textContent=songs.length+(songs.length===1?' song':' songs');
+  const who=new Set(songs.map(s=>s.addedBy).filter(Boolean)).size;
+  $('#plSub').textContent=songs.length?songs.length+(songs.length===1?' song':' songs')+(who?' from '+who+(who===1?' person':' people'):'')+'. Keep them coming.':'Paste a link from any music app to add the first song.';
+  L.innerHTML=songs.map((s,i)=>{
+    const link=safeUrl(s.url);
+    return '<li data-id="'+esc(s.id)+'"><span class="n">'+(i+1)+'</span><div><b>'+esc(s.title)+'</b><span class="meta">'+esc(s.artist||'Unknown artist')+' · '+esc((SVC[s.service]||SVC.other).n)+(s.addedBy?' · added by '+esc(s.addedBy):'')+'</span></div><div class="acts">'+(link?'<a class="btn" href="'+esc(link)+'" target="_blank" rel="noopener">Open</a>':'')+'<button type="button" data-edit>Edit</button><button type="button" class="del" data-del>Remove</button></div></li>';
+  }).join('');
+  renderBuild();
+}
+$('#list').addEventListener('click',async e=>{
+  const li=e.target.closest('li');if(!li)return;const s=songs.find(x=>x.id===li.dataset.id);if(!s)return;
+  if(e.target.closest('[data-edit]')){editId=s.id;draft={...s};openForm('Editing');window.scrollTo({top:0,behavior:'smooth'})}
+  const d=e.target.closest('[data-del]');
+  if(d){if(!d.classList.contains('armed')){d.classList.add('armed');d.textContent='Tap to confirm';setTimeout(()=>{d.classList.remove('armed');d.textContent='Remove'},3000);return}
+    try{await store.delSong(s.id);toast('Removed')}catch(err){toast("Couldn't remove it.")}}
+});
+
+function openForm(statusText){
+  $('#songForm').classList.remove('hide');
+  $('#fSvc').textContent=(SVC[draft.service]||SVC.other).n;
+  $('#fTitle').value=draft.title||'';$('#fArtist').value=draft.artist||'';
+  $('#fBy').value=draft.addedBy||LS.get('pl.name','');
+  $('#status').textContent=statusText||'';$('#dupe').textContent='';
+  $('#saveBtn').textContent=editId?'Save changes':'Add to playlist';
+}
+function closeForm(){$('#songForm').classList.add('hide');draft=null;editId=null}
+$('#cancelBtn').addEventListener('click',closeForm);
+$('#manualBtn').addEventListener('click',e=>{e.preventDefault();editId=null;draft={service:'manual',title:'',artist:'',url:'',key:''};openForm('Type the song and artist.');$('#fTitle').focus()});
+
+async function handlePaste(){
+  const raw=$('#paste').value;if(!raw.trim())return;
+  editId=null;draft=parse(raw);
+  if(!draft.url&&!draft.title){toast("That doesn't look like a link.");return}
+  const known=songs.find(s=>draft.key&&s.key===draft.key);
+  openForm(draft.title&&draft.artist?'Found the details in your link. Check them and add.':'Looking up the song…');
+  if(known)$('#dupe').textContent='Already on the list'+(known.addedBy?' (added by '+known.addedBy+')':'');
+  if(!(draft.title&&draft.artist)&&draft.url){
+    const mine=draft;const got=await lookup(draft);if(draft!==mine)return;
+    if(got){if(!$('#fTitle').value&&got.title)$('#fTitle').value=got.title;if(!$('#fArtist').value&&got.artist)$('#fArtist').value=got.artist;if(got.links)draft.links=got.links}
+    $('#status').textContent=$('#fTitle').value&&$('#fArtist').value?'Got it. Check the details and add.':'Type the '+(!$('#fTitle').value?'song':'artist')+' to finish. This link only holds an ID.';
+  }
+  ($('#fTitle').value?($('#fArtist').value?$('#saveBtn'):$('#fArtist')):$('#fTitle')).focus();
+}
+$('#addBtn').addEventListener('click',handlePaste);
+$('#paste').addEventListener('paste',()=>setTimeout(handlePaste,0));
+$('#paste').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();handlePaste()}});
+
+const norm=s=>(s||'').toLowerCase().replace(/\(.*?\)|\[.*?\]|feat\..*$/g,'').replace(/[^a-z0-9]/g,'');
+$('#songForm').addEventListener('submit',async e=>{
+  e.preventDefault();if(!cur||!draft)return;
+  const title=$('#fTitle').value.trim(),artist=$('#fArtist').value.trim(),by=$('#fBy').value.trim();
+  if(!title){$('#fTitle').focus();return}
+  if(by)LS.set('pl.name',by),$('#myName').value=by;
+  if(!editId){
+    const twin=songs.find(s=>(draft.key&&s.key===draft.key)||(norm(s.title)===norm(title)&&norm(s.artist)===norm(artist)));
+    if(twin&&$('#dupe').dataset.ok!==twin.id){$('#dupe').textContent='Already on the list'+(twin.addedBy?' (added by '+twin.addedBy+')':'')+'. Tap again to add anyway.';$('#dupe').dataset.ok=twin.id;return}
+  }
+  const s={id:editId||uid(),pid:cur.id,title,artist,service:draft.service,url:safeUrl(draft.url),key:draft.key||'',links:draft.links||{},addedBy:by,addedAt:draft.addedAt||Date.now()};
+  $('#saveBtn').disabled=true;
+  try{await store.putSong(s);toast(editId?'Saved':'Added "'+title+'"');$('#paste').value='';$('#dupe').dataset.ok='';closeForm()}
+  catch(err){$('#status').textContent="Couldn't save. You may need Contributor access to this page."}
+  finally{$('#saveBtn').disabled=false}
+});
+
+/* build view */
+$('#app').innerHTML=BUILD.map(k=>'<option value="'+k+'">'+SVC[k].n+'</option>').join('');
+$('#app').value=LS.get('pl.app','spotify');
+$('#app').addEventListener('change',e=>{LS.set('pl.app',e.target.value);renderBuild()});
+const ticks=()=>LS.get('pl.ticks.'+(cur?.id||''),{});
+function linkFor(s,app){
+  if(s.service===app&&safeUrl(s.url))return[s.url,'Open'];
+  const od=s.links&&s.links[SVC[app].od];if(safeUrl(od))return[od,'Open'];
+  return[SVC[app].s((s.artist?s.artist+' ':'')+s.title),'Find'];
+}
+function renderBuild(){
+  if(!cur)return;const app=$('#app').value,t=ticks();
+  const done=songs.filter(s=>t[s.id]).length;
+  $('#progBar').style.width=(songs.length?done/songs.length*100:0)+'%';
+  $('#progTx').textContent=done+' of '+songs.length+' added in '+SVC[app].n;
+  $('#blist').innerHTML=songs.map(s=>{const[h,l]=linkFor(s,app);return '<li class="'+(t[s.id]?'done':'')+'" data-id="'+esc(s.id)+'"><input type="checkbox" aria-label="Added '+esc(s.title)+'"'+(t[s.id]?' checked':'')+'><div class="tx">'+esc(s.title)+'<span>'+esc(s.artist||'Unknown artist')+'</span></div><a href="'+esc(h)+'" target="_blank" rel="noopener">'+l+'</a></li>'}).join('');
+}
+$('#blist').addEventListener('change',e=>{const li=e.target.closest('li');if(!li)return;const t=ticks();if(e.target.checked)t[li.dataset.id]=1;else delete t[li.dataset.id];LS.set('pl.ticks.'+cur.id,t);renderBuild()});
+const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+async function copy(text,label){
+  const box=$('#copyBox');
+  try{await navigator.clipboard.writeText(text);box.classList.add('hide');toast(label+' copied')}
+  catch(e){box.value=text;box.classList.remove('hide');box.focus();box.select();toast('Select all and copy from the box')}
+}
+$('#copyTxt').addEventListener('click',()=>copy(songs.map(s=>(s.artist?s.artist+' - ':'')+s.title).join('\n'),'List'));
+$('#copyCsv').addEventListener('click',()=>copy(['Title,Artist,Added by,Link',...songs.map(s=>[s.title,s.artist,s.addedBy,s.url].map(q).join(','))].join('\n'),'CSV'));
+
+/* start */
+function setMode(t){$('#mode').textContent=t}
+async function start(){
+  let db=null;
+  const fc=window.FIREBASE_CONFIG;
+  if(fc&&fc.apiKey&&!/PASTE/.test(fc.apiKey)&&window.firebase){try{firebase.initializeApp(fc);db=firebase.firestore()}catch(e){console.error(e)}}
+  else if(window.claude&&typeof window.claude.use==='function'){setMode('Connecting to the shared list…');try{db=await window.claude.use('db')}catch(e){}}
+  store=db?dbStore(db):localStore();
+  setMode(db?'Shared list: everyone with this page sees it':'Saved on this device only');
+  let got=false;const timer=setTimeout(()=>{if(!got)setMode('Still connecting… check your connection')},10000);
+  store.subPlaylists((list,snap)=>{
+    if(snap&&snap.metadata&&snap.metadata.fromCache&&!list.length)return;
+    got=true;clearTimeout(timer);setMode(db?'Shared list: everyone with this page sees it':'Saved on this device only');
+    playlists=list.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+    const adding=$('#noPl').dataset.adding==='1';
+    renderPlaylists();
+    if(adding){$('#hasPl').classList.add('hide');$('#noPl').classList.remove('hide')}
+    pickFromHash();
+  },()=>{setMode("Couldn't reach the shared list")});
+}
+start();
+}
+</script>
+</body>
+</html>
