@@ -1,11 +1,11 @@
 // Copied from DEV_SongLeague/worker/resolve.js (2026-12-14); keep the two in step when one improves.
 // Finding a song from whatever someone shares: a link from any music service, or typed words.
 // No service's private API is used (Spotify's is closed to small developers since 2025):
-//  - Apple Music links carry the song's catalogue id, looked up with Apple's public iTunes Search API;
+//  - Apple Music links carry the song's catalog id, looked up with Apple's public iTunes Search API;
 //  - YouTube links: YouTube's public oEmbed (the video title and channel);
 //  - any other page (Spotify, Tidal, Deezer, SoundCloud, Amazon...): its <title> and Open Graph tags,
 //    the same text a chat app shows in a link preview.
-// Then the words are searched in the iTunes catalogue, which gives artwork, a 30-second preview and the
+// Then the words are searched in the iTunes catalog, which gives artwork, a 30-second preview and the
 // Apple Music link; other services get a search link built from the title and artist (links.js).
 // The parsers below take text and return text, so they are tested in Node without the network.
 
