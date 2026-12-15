@@ -40,6 +40,19 @@ service cloud.firestore {
         allow delete: if true;
       }
     }
+    // Reports of a song from the iPhone app (Report this song). Write-only: read in the Firebase console
+    // (Firestore > reports) and acted on within 24 hours, as the app promises.
+    match /reports/{rid} {
+      allow create: if request.resource.data.keys().hasOnly(['playlist', 'song', 'title', 'artist', 'addedBy', 'reason', 'createdAt'])
+        && request.resource.data.playlist is string && request.resource.data.playlist.size() <= 40
+        && request.resource.data.song is string && request.resource.data.song.size() <= 40
+        && request.resource.data.title is string && request.resource.data.title.size() <= 200
+        && request.resource.data.artist is string && request.resource.data.artist.size() <= 200
+        && request.resource.data.addedBy is string && request.resource.data.addedBy.size() <= 60
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 60
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if false;
+    }
     // Anything else is closed, including the old top-level /songs collection (its 3 songs were copied into
     // their playlist on 2026-12-14; the originals stay there, unreadable).
   }

@@ -1,11 +1,12 @@
 // Playlist Hub's link reader on Cloudflare: GET /resolve?url=<a song share link>
 // -> { service, guess: {title, artist} | null, results: [iTunes song cards] }
 // Only music services' links are read (so this is not an open proxy), answers are cached for a day,
-// and only Playlist Hub's own pages (and a local test server) may call it from a browser.
+// and only Playlist Hub's own pages, its iPhone app (and a local test server) may call it from a browser.
 import { resolveLink } from './resolve.js';
 
 const MUSIC_HOSTS = /(^|\.)(spotify\.com|spotify\.link|apple\.com|youtube\.com|youtu\.be|tidal\.com|deezer\.com|deezer\.page\.link|dzr\.page\.link|soundcloud\.com|pandora\.com|pandora\.app\.link|amazon\.[a-z.]+|amzn\.to)$/i;
-const ORIGINS = /^(https:\/\/mediavanity-dev\.github\.io|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?)$/;
+// capacitor://localhost is the iPhone app (DEV_PlaylistHub).
+const ORIGINS = /^(https:\/\/mediavanity-dev\.github\.io|capacitor:\/\/localhost|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?)$/;
 
 export default {
   async fetch(req, env, ctx) {
