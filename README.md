@@ -13,7 +13,7 @@ A shared playlist collector. Each playlist has its own private link; anyone with
   `index.html`), add it to the `hasOnly` list too and run `npm run rules`, or saving fails for everyone.
 - `worker/`: the link reader on Cloudflare (`playlist-hub.mediavanity.workers.dev/resolve?url=…`). It opens a
   shared link on the server and reads the song and artist from the page, which a browser can't do for Spotify,
-  Tidal, Deezer, SoundCloud or short links. `resolve.js` is copied from Song League (`DEV_SongLeague/worker/`)
+  Tidal, Deezer, SoundCloud or short links. `resolve.js` is copied from Song League (`LIVE_SongLeague/worker/`)
   with Tidal/Deezer/SoundCloud title patterns added; keep the two in step. Amazon Music links can't be read (see below). If the reader is down, the page falls back to its old in-browser lookups.
 - `scripts/`: local server, smoke test, rules publisher; `tests/`: the link reader's parsers
 

@@ -1,4 +1,4 @@
-// Copied from DEV_SongLeague/worker/resolve.js (2026-12-14); keep the two in step when one improves.
+// Copied from LIVE_SongLeague/worker/resolve.js (2026-12-14); keep the two in step when one improves.
 // Finding a song from whatever someone shares: a link from any music service, or typed words.
 // No service's private API is used (Spotify's is closed to small developers since 2025):
 //  - Apple Music links carry the song's catalog id, looked up with Apple's public iTunes Search API;
