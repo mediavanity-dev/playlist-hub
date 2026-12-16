@@ -5,7 +5,7 @@
 import { resolveLink } from './resolve.js';
 
 const MUSIC_HOSTS = /(^|\.)(spotify\.com|spotify\.link|apple\.com|youtube\.com|youtu\.be|tidal\.com|deezer\.com|deezer\.page\.link|dzr\.page\.link|soundcloud\.com|pandora\.com|pandora\.app\.link|amazon\.[a-z.]+|amzn\.to)$/i;
-// capacitor://localhost is the iPhone app (DEV_PlaylistHub).
+// capacitor://localhost is the iPhone app (LIVE_PlaylistHub).
 const ORIGINS = /^(https:\/\/mediavanity-dev\.github\.io|capacitor:\/\/localhost|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?)$/;
 
 export default {
